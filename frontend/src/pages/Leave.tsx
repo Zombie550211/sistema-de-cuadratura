@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 
 import { IconCalendar, IconChevronLeft, IconChevronRight, IconPlus, IconSearch, IconX } from "../components/Icons";
+import { AplicaTardanzaModal, quincenaLabel } from "../components/AplicaTardanza";
 import { Modal } from "../components/Modal";
 import { ConfirmDelete, RowMenu } from "../components/RowMenu";
 import { api, ApiError, AREAS, DAY_OFF_LABEL, type Area, type CompensatoryStatus, type Holiday, type Employee, type Page, type ShiftDayOff, type ShiftTemplate, type VacationPeriod, type VacationStatus } from "../lib/api";
@@ -615,6 +616,21 @@ function VacationPeriodsModal({
   const [worked, setWorked] = useState<Record<string, number>>(() => Object.fromEntries(v.periods.map((p) => [p.start, p.worked])));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lateFor, setLateFor] = useState<VacationPeriod | null>(null);
+
+  /** Deshace un día aplicado a llegadas tarde: vuelve a quedar pendiente. */
+  async function removeLate(day: string) {
+    setBusy(day);
+    setError(null);
+    try {
+      await api.delete(`/schedules/vacations/${employee.id}/late-credits/${day}`);
+      onChanged();
+    } catch (err) {
+      setError((err as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function save(p: VacationPeriod, body: { worked_days: number; settled: boolean }) {
     setBusy(p.start);
@@ -643,13 +659,14 @@ function VacationPeriodsModal({
               <th>Período</th>
               <th>Descansó</th>
               <th>Trabajó</th>
+              <th>Llegadas tarde</th>
               <th>Pendientes</th>
               {canEdit && <th />}
             </tr>
           </thead>
           <tbody>
             {[...v.periods].reverse().map((p) => {
-              const max = Math.max(15 - p.rested.length, 0);
+              const max = Math.max(15 - p.rested.length - p.late_days.length, 0);
               const value = worked[p.start] ?? p.worked;
               const dirty = value !== p.worked;
               return (
@@ -678,6 +695,24 @@ function VacationPeriodsModal({
                       />
                     ) : (
                       <span className="mono">{p.worked}</span>
+                    )}
+                  </td>
+                  <td>
+                    {p.late_days.length ? (
+                      <div className="lv-late">
+                        {p.late_days.map((d) => (
+                          <span key={d} className="lv-range now" title={`8 h a las llegadas tarde del ${quincenaLabel(d)}`}>
+                            {fmtDate(d)}
+                            {canEdit && (
+                              <button className="lv-range-x" disabled={busy !== null} onClick={() => removeLate(d)} aria-label={`Quitar ${fmtDate(d)} de llegadas tarde`}>
+                                <IconX width={12} height={12} />
+                              </button>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="muted">0</span>
                     )}
                   </td>
                   <td className="nowrap">
@@ -718,6 +753,14 @@ function VacationPeriodsModal({
                             >
                               Ya las tomó
                             </button>
+                            <button
+                              className="btn sm ghost"
+                              disabled={busy !== null}
+                              title="Un día de vacación no se descansa: sus 8 h se restan de las llegadas tarde de la quincena del día que elija"
+                              onClick={() => setLateFor(p)}
+                            >
+                              Aplica para llegadas tarde
+                            </button>
                           </>
                         )}
                         {p.settled && (
@@ -741,6 +784,20 @@ function VacationPeriodsModal({
         </div>
       )}
       {error && <div className="alert" style={{ marginTop: 16 }}>{error}</div>}
+      {lateFor && (
+        <AplicaTardanzaModal
+          title="Aplica para llegadas tarde"
+          what={`1 día de vacación del período ${periodLabel(lateFor)}`}
+          hours="8 h"
+          taken={v.periods.flatMap((p) => p.late_days)}
+          onClose={() => setLateFor(null)}
+          onApply={async (day) => {
+            await api.post(`/schedules/vacations/${employee.id}/late-credits`, { period_start: lateFor.start, work_date: day });
+            setLateFor(null);
+            onChanged();
+          }}
+        />
+      )}
       <div className="modal-foot">
         <span className="caption" style={{ marginRight: "auto" }}>
           Total pendiente: <b>{v.pending}</b> día{v.pending === 1 ? "" : "s"}

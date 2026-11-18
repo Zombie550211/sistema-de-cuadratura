@@ -33,6 +33,8 @@ class PeriodRecord:
     worked_days: int = 0
     settled: bool = False
     notes: str | None = None
+    # Días aplicados a llegadas tarde («Aplica para llegadas tarde»).
+    late_days: list[date] = field(default_factory=list)
 
 
 @dataclass
@@ -43,10 +45,11 @@ class Period:
     settled: bool
     notes: str | None
     rested: list[date] = field(default_factory=list)
+    late_days: list[date] = field(default_factory=list)
 
     @property
     def pending(self) -> int:
-        return 0 if self.settled else max(VACATION_DAYS - self.worked - len(self.rested), 0)
+        return 0 if self.settled else max(VACATION_DAYS - self.worked - len(self.late_days) - len(self.rested), 0)
 
 
 @dataclass
@@ -73,7 +76,7 @@ def vacation_status(hire: date | None, today: date, rested: list[date], records:
     for n in range(1, years + 1):
         start = anniversary(hire, n)
         rec = records.get(start, PeriodRecord())
-        periods.append(Period(start, anniversary(hire, n + 1) - timedelta(days=1), rec.worked_days, rec.settled, rec.notes))
+        periods.append(Period(start, anniversary(hire, n + 1) - timedelta(days=1), rec.worked_days, rec.settled, rec.notes, late_days=sorted(rec.late_days)))
     extra = []
     for day in sorted(rested):
         target = next((p for p in periods if p.pending > 0), None)

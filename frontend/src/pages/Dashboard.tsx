@@ -1,8 +1,21 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
-import { IconCake, IconChevronLeft, IconChevronRight, IconUpload, IconUserPlus, IconUsers } from "../components/Icons";
-import { AttendanceChart, EntryTimes, entriesFrom, Headcount, LateRanking, Paperwork } from "../components/HomeCharts";
+import {
+  IconCake,
+  IconCalendar,
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClock,
+  IconFile,
+  IconSearch,
+  IconSun,
+  IconUsers,
+} from "../components/Icons";
+import { AttendanceChart, dailyEntryAvg, EntryTimes, entriesFrom, Headcount, LateRanking, Paperwork, Sparkline, clock } from "../components/HomeCharts";
+import { Guirnalda } from "../components/Guirnalda";
+import { Acebo, Arbolito, BolasColgantes, Baston, Campanas, CopeteNieve, FlorPascua, GorroNavidad, GuirnaldaPino, MunecoNieve, Regalo } from "../components/AdornosNavidad";
 import { useNow } from "../components/LiveClock";
 import {
   api,
@@ -18,21 +31,24 @@ import {
   type ShiftDayOff,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { addDays, fmtBirthday, fmtDate, fmtLongDate, fmtRange, TZ, today } from "../lib/format";
+import { NAVIDAD } from "../lib/temporada";
+import { addDays, fmtBirthday, fmtLongDate, fmtRange, TZ, today } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import "../inicio.css";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTH_NAMES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-const AVATAR_COLORS = ["#0e7490", "#334155", "#1d4ed8", "#0f766e", "#475569", "#155e75"];
 /** Días libres que se muestran en Inicio (no los libres de cada semana). */
 const LEAVE_KINDS: DayOffKind[] = ["vacacion", "compensatorio", "incapacidad"];
-const clockFmt = new Intl.DateTimeFormat("es-SV", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false });
+/** Días de fiesta que el calendario resalta en temporada navideña. */
+const FIESTAS = ["12-24", "12-25", "12-31", "01-01"];
 const hourFmt = new Intl.DateTimeFormat("es-SV", { timeZone: TZ, hour: "numeric", hour12: false });
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 const shortDate = (ymd: string) => `${Number(ymd.slice(8))} ${MONTHS[Number(ymd.slice(5, 7)) - 1]}`;
 const areaLabel = (e: Employee) => ({ administrativo: "Administrativo", operativo: "Operativo", ventas: "Ventas" })[e.area] ?? e.area;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 function initials(name: string) {
   return name
@@ -63,28 +79,18 @@ interface HomeEvent {
   date: string;
   title: string;
   detail: string;
-  birthday: boolean;
-}
-
-interface LeaveRange {
-  key: string;
-  employee: Employee | undefined;
-  employeeId: number;
-  kind: DayOffKind;
-  from: string;
-  to: string;
 }
 
 /** Junta los días seguidos de una misma persona y tipo en un solo rango. */
-function leaveRanges(days: ShiftDayOff[], byId: Map<number, Employee>): LeaveRange[] {
+function leaveRanges(days: ShiftDayOff[]) {
   const sorted = days
     .filter((d) => LEAVE_KINDS.includes(d.kind))
     .sort((a, b) => a.employee_id - b.employee_id || a.kind.localeCompare(b.kind) || a.work_date.localeCompare(b.work_date));
-  const out: LeaveRange[] = [];
+  const out: { employeeId: number; kind: DayOffKind; from: string; to: string }[] = [];
   for (const d of sorted) {
     const last = out[out.length - 1];
     if (last && last.employeeId === d.employee_id && last.kind === d.kind && addDays(last.to, 1) === d.work_date) last.to = d.work_date;
-    else out.push({ key: `${d.employee_id}|${d.kind}|${d.work_date}`, employee: byId.get(d.employee_id), employeeId: d.employee_id, kind: d.kind, from: d.work_date, to: d.work_date });
+    else out.push({ employeeId: d.employee_id, kind: d.kind, from: d.work_date, to: d.work_date });
   }
   return out.sort((a, b) => a.from.localeCompare(b.from));
 }
@@ -95,18 +101,19 @@ interface Task {
   text: string;
   action: string;
   to: string;
+  icon: typeof IconUsers;
   tone: "danger" | "warn" | "info";
 }
 
-/** Inicio: lo que RRHH necesita atender hoy. Arriba la asistencia del día y hasta qué fecha llegan
- *  las marcas del reloj; luego los indicadores, los pendientes con su acción y el calendario. */
+/** Inicio, tema oscuro con acentos neón: saludo con la asistencia de hoy, cuatro indicadores, la
+ *  asistencia del periodo, los pendientes con su acción, el calendario y los cumpleaños. */
 export function Dashboard() {
   const { user, can } = useAuth();
   const now = today();
-  const clock = useNow(15_000);
+  const clockNow = useNow(60_000);
   const canEdit = can("admin", "rrhh");
   const firstName = user!.full_name.split(" ")[0];
-  const hour = Number(hourFmt.format(clock));
+  const hour = Number(hourFmt.format(clockNow));
   const greeting = hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
 
   const summary = useAsync(() => api.get<DashboardSummary>("/dashboard/summary"), []);
@@ -143,6 +150,8 @@ export function Dashboard() {
     [summary.data, periodFrom, periodTo],
   );
   const entries = useMemo(() => entriesFrom(periodPunches.data?.items ?? []), [periodPunches.data]);
+  const entryTrend = useMemo(() => dailyEntryAvg(entries), [entries]);
+  const avgEntry = entries.length ? entries.reduce((t, e) => t + e.minutes, 0) / entries.length : null;
   const hasLate = periodRows.some((l) => l.check_in && l.late_minutes > 0);
 
   const shiftsToday = attendance.data ?? [];
@@ -151,237 +160,195 @@ export function Dashboard() {
   const late = shiftsToday.filter((l) => l.check_in && l.late_minutes > 0).length;
   const coverageDays = last?.date_to ? daysBetween(last.date_to, now) : null;
 
-  const newest = useMemo(
-    () => list.filter((e) => e.hire_date && e.hire_date <= now).sort((a, b) => b.hire_date!.localeCompare(a.hire_date!))[0],
-    [list, now],
-  );
   const hiredThisMonth = list.filter((e) => e.hire_date?.slice(0, 7) === now.slice(0, 7)).length;
   const birthdays = useMemo(
     () => list.filter((e) => e.birthday?.slice(0, 2) === now.slice(5, 7)).sort((a, b) => a.birthday!.localeCompare(b.birthday!)),
     [list, now],
   );
+  const ranges = useMemo(() => leaveRanges(leave.data ?? []), [leave.data]);
+  const leaveDays = leave.data ?? [];
+  const onLeaveToday = new Set(leaveDays.filter((d) => d.work_date === now && LEAVE_KINDS.includes(d.kind)).map((d) => d.employee_id)).size;
+  // Personas de vacación, compensatorio o incapacidad cada uno de los próximos 30 días.
+  const leaveTrend = useMemo(() => {
+    const out: number[] = [];
+    for (let i = 0; i <= 30; i++) {
+      const d = addDays(now, i);
+      out.push(new Set(leaveDays.filter((x) => x.work_date === d && LEAVE_KINDS.includes(x.kind)).map((x) => x.employee_id)).size);
+    }
+    return out;
+  }, [leaveDays, now]);
+
+  // Próximos eventos: cumpleaños, aniversarios de ingreso y ausencias que empiezan en 30 días.
   const events = useMemo(() => {
     const out: HomeEvent[] = [];
     const limit = addDays(now, 30);
     for (const e of list) {
       if (e.birthday) {
         const date = nextOccurrence(e.birthday, now);
-        if (date <= limit) out.push({ key: `c${e.id}`, date, title: `Cumpleaños de ${e.full_name}`, detail: e.position ?? areaLabel(e), birthday: true });
+        if (date <= limit) out.push({ key: `c${e.id}`, date, title: `Cumpleaños de ${e.full_name}`, detail: e.position ?? areaLabel(e) });
       }
       if (e.hire_date && e.hire_date < now) {
         const date = nextOccurrence(e.hire_date.slice(5), now);
         const years = Number(date.slice(0, 4)) - Number(e.hire_date.slice(0, 4));
-        if (years > 0 && date <= limit) out.push({ key: `a${e.id}`, date, title: `${plural(years, "año", "años")} en Connecting`, detail: e.full_name, birthday: false });
+        if (years > 0 && date <= limit) out.push({ key: `a${e.id}`, date, title: `${plural(years, "año", "años")} en Connecting`, detail: e.full_name });
       }
     }
+    for (const r of ranges) {
+      if (r.from < now) continue;
+      const name = byId.get(r.employeeId)?.full_name ?? `Empleado ${r.employeeId}`;
+      out.push({
+        key: `l${r.employeeId}${r.kind}${r.from}`,
+        date: r.from,
+        title: `${DAY_OFF_LABEL[r.kind]}: ${name}`,
+        detail: r.from === r.to ? "Un día" : `Hasta el ${shortDate(r.to)}`,
+      });
+    }
     return out.sort((a, b) => a.date.localeCompare(b.date));
-  }, [list, now]);
-  const ranges = useMemo(() => leaveRanges(leave.data ?? [], byId), [leave.data, byId]);
-  const onLeaveToday = new Set((leave.data ?? []).filter((d) => d.work_date === now && LEAVE_KINDS.includes(d.kind)).map((d) => d.employee_id)).size;
+  }, [list, ranges, byId, now]);
 
   // Pendientes reales, cada uno con lo que hay que hacer.
   const tasks: Task[] = [];
   if (coverageDays !== null && coverageDays > 1 && canEdit)
-    tasks.push({ key: "import", text: `Las marcas llegan hasta el ${shortDate(last!.date_to!)}. Suba el archivo del reloj para ponerlas al día.`, action: "Importar archivo", to: "/marcaciones?importar=1", tone: "warn" });
+    tasks.push({ key: "import", text: `Las marcas llegan hasta el ${shortDate(last!.date_to!)}. Suba el archivo del reloj para ponerlas al día.`, action: "Importar archivo", to: "/marcaciones?importar=1", icon: IconFile, tone: "warn" });
   if (data?.unmapped_badges)
-    tasks.push({ key: "badges", count: data.unmapped_badges, text: "IDs del reloj sin empleado: sus marcas no se cuentan a nadie.", action: "Vincular", to: `${areaPath("ventas")}?vincular=1`, tone: "danger" });
+    tasks.push({ key: "badges", count: data.unmapped_badges, text: "IDs del reloj sin empleado: sus marcas no se cuentan a nadie.", action: "Vincular", to: `${areaPath("ventas")}?vincular=1`, icon: IconUsers, tone: "danger" });
   if (data?.employees_without_badge)
-    tasks.push({ key: "nobadge", count: data.employees_without_badge, text: "empleados activos sin número de huella.", action: "Revisar", to: "/empleados", tone: "warn" });
+    tasks.push({ key: "nobadge", count: data.employees_without_badge, text: "empleados activos sin número de huella.", action: "Revisar", to: "/empleados", icon: IconUsers, tone: "info" });
   const noHire = list.filter((e) => !e.hire_date).length;
-  if (noHire) tasks.push({ key: "hire", count: noHire, text: "sin fecha de ingreso: no se pueden calcular sus vacaciones.", action: "Completar fichas", to: "/empleados", tone: "info" });
+  if (noHire) tasks.push({ key: "hire", count: noHire, text: "sin fecha de ingreso: no se pueden calcular sus vacaciones.", action: "Completar fichas", to: "/empleados", icon: IconCalendar, tone: "info" });
   const loadingTasks = summary.loading || employees.loading;
 
-  return (
-    <div className="page home">
-      <section className="home-hero" aria-label="Hoy">
-        {/* Frase de la empresa en un globo de diálogo (recreada en código para que se vea nítida). */}
-        <figure className="home-quote">
-          <blockquote>Las grandes cosas son hechas por equipos de personas</blockquote>
-        </figure>
-        <div className="home-hero-main">
-          <p className="home-date">{fmtLongDate(now)}</p>
-          <h1>
-            {greeting}, {firstName}
-          </h1>
-          <p className="home-lead">
-            {loadingTasks ? "Revisando pendientes…" : tasks.length ? `Hay ${plural(tasks.length, "asunto", "asuntos")} por atender.` : "Todo en orden: no hay pendientes."}
-          </p>
-          <div className="home-hero-actions">
-            {canEdit && (
-              <Link to="/marcaciones?importar=1" className="btn">
-                <IconUpload /> Importar archivo
-              </Link>
-            )}
-            <Link to="/marcaciones" className="btn home-btn-quiet">
-              Ver marcaciones
-            </Link>
-          </div>
-        </div>
+  const todayLine =
+    shifts > 0 && present > 0
+      ? `Hoy ${plural(present, "persona", "personas")} de ${plural(shifts, "turno", "turnos")} ya marcaron; ${late} llegaron tarde.`
+      : last?.date_to
+        ? `Todavía no hay marcas de hoy: el reloj del local ${localName(last.device)} llega hasta el ${shortDate(last.date_to)} (${agoLabel(coverageDays ?? 0)}).`
+        : "Todavía no se ha subido ningún archivo del reloj.";
 
-        <div className="home-today">
-          <div className="home-today-head">
-            <span>Asistencia de hoy</span>
-            <b className="mono">{clockFmt.format(clock)}</b>
-          </div>
-          {shifts > 0 && present > 0 ? (
-            <>
-              <div className="home-today-figure">
-                <b className="mono">{present}</b>
-                <span>de {plural(shifts, "turno", "turnos")} ya marcaron</span>
-              </div>
-              <div className="home-meter" role="img" aria-label={`${present} de ${shifts} turnos con marca`}>
-                <i style={{ transform: `scaleX(${Math.min(1, present / shifts)})` }} />
-              </div>
-              <dl className="home-today-split">
-                <div>
-                  <dt>A tiempo</dt>
-                  <dd className="mono">{present - late}</dd>
-                </div>
-                <div>
-                  <dt>Tarde</dt>
-                  <dd className="mono">{late}</dd>
-                </div>
-                <div>
-                  <dt>Sin marca</dt>
-                  <dd className="mono">{shifts - present}</dd>
-                </div>
-              </dl>
-            </>
-          ) : (
-            <>
-              <div className="home-today-figure">
-                <b className="mono">{attendance.loading ? "—" : shifts}</b>
-                <span>{shifts === 1 ? "turno asignado" : "turnos asignados"} hoy</span>
-              </div>
-              <p className="home-today-note">
-                {last?.date_to
-                  ? `Todavía no hay marcas de hoy. El último archivo del reloj (local ${localName(last.device)}) llega hasta el ${shortDate(last.date_to)}, ${agoLabel(coverageDays ?? 0)}.`
-                  : "Todavía no se ha subido ningún archivo del reloj."}
-              </p>
-            </>
-          )}
+  return (
+    <div className={`page ix${NAVIDAD ? " ix-navidad" : ""}`}>
+      <header className="ix-top">
+        <EmployeeSearch employees={list} />
+        <div className="ix-top-right">
+          <a href="#pendientes" className="ix-bell" aria-label={`${plural(tasks.length, "pendiente", "pendientes")}`} title="Ir a pendientes">
+            <BellIcon />
+            {tasks.length > 0 && <span className="ix-bell-count">{tasks.length}</span>}
+          </a>
+          <span className="ix-chip">
+            <IconCalendar width={16} height={16} />
+            {fmtLongDate(now)}
+          </span>
         </div>
+      </header>
+
+      <section className="ix-hero" aria-label="Saludo">
+        {NAVIDAD && <GuirnaldaPino className="home-garland ix-nv-pino" arcos={4} sag={22} />}
+        {NAVIDAD && <Guirnalda className="home-garland" arcos={4} focos={7} sag={22} />}
+        <div className="ix-hello">
+          <span className="ix-hello-badge" aria-hidden>
+            <IconUsers />
+            {NAVIDAD && <GorroNavidad className="ix-nv-gorro" />}
+          </span>
+          <div>
+            <h1>
+              {greeting}, {firstName}
+            </h1>
+            <p>{attendance.loading ? "Revisando la asistencia de hoy…" : todayLine}</p>
+          </div>
+        </div>
+        {NAVIDAD && <BolasColgantes className="ix-nv-bolas" />}
+        <figure className="ix-quote">
+          <span className="ix-quote-icon" aria-hidden>
+            {NAVIDAD ? <Arbolito size={60} /> : <BoltIcon />}
+          </span>
+          <blockquote>Las grandes cosas son hechas por equipos de personas.</blockquote>
+        </figure>
       </section>
 
       {(summary.error || employees.error) && <div className="alert">{summary.error ?? employees.error}</div>}
 
-      <dl className="home-kpis">
-        <Kpi label="Empleados activos" value={data?.employees_active} note={hiredThisMonth ? `${plural(hiredThisMonth, "ingresó", "ingresaron")} este mes` : "Sin ingresos este mes"} />
-        <Kpi label="Marcas registradas hoy" value={data?.punches_today} note={`${plural(data?.shifts_today ?? 0, "turno", "turnos")} en el horario`} />
-        <Kpi label="De vacación o incapacidad hoy" value={leave.data ? onLeaveToday : undefined} note={`${plural(ranges.length, "ausencia programada", "ausencias programadas")} en 30 días`} />
+      <div className="ix-kpis">
+        <Kpi icon={<IconUsers />} value={data?.employees_active} label="Empleados activos" badge={hiredThisMonth ? `+${hiredThisMonth} este mes` : undefined} to="/empleados" />
         <Kpi
-          label="Último archivo del reloj"
+          icon={<IconClock />}
+          value={avgEntry === null ? undefined : clock(avgEntry)}
+          label="Hora media de entrada"
+          spark={<Sparkline values={entryTrend} label="Hora media de entrada por día del periodo" />}
+        />
+        <Kpi
+          icon={<IconSun />}
+          value={leave.data ? onLeaveToday : undefined}
+          label="Ausentes hoy"
+          spark={<Sparkline values={leaveTrend} label="Personas ausentes cada día de los próximos 30 días" />}
+          to="/vacaciones"
+        />
+        <Kpi
+          icon={<IconCalendar />}
           value={last?.date_from && last.date_to ? fmtRange([last.date_from, last.date_to]) : "—"}
-          note={last ? `Local ${localName(last.device)}, ${plural(last.inserted, "marca nueva", "marcas nuevas")}` : "Sin archivos"}
+          label={last ? `Último archivo del reloj, local ${localName(last.device)}` : "Aún no hay archivos del reloj"}
           to={last ? `/marcaciones?desde=${last.date_from}&hasta=${last.date_to}&local=${last.device.id}` : undefined}
           text
         />
-      </dl>
+      </div>
 
-      <div className="home-grid">
-        <div className="home-side" style={{ gridArea: "side" }}>
-          <section className="card home-cal">
-          <MonthCalendar employees={list} events={events} />
-        </section>
-          <section className="card">
-          <div className="card-head">
-            <h2>Última incorporación</h2>
-          </div>
-          {newest ? (
-            <Link to={`/empleados/${newest.id}`} className="home-hire">
-              <div className="home-person">
-                <Avatar id={newest.id} name={newest.full_name} size={40} />
-                <div className="home-grow">
-                  <b className="home-ellipsis">{newest.full_name}</b>
-                  <div className="caption">{newest.position ?? "Sin cargo"}</div>
-                </div>
-              </div>
-              <dl className="home-facts">
-                <div>
-                  <dt>Ingreso</dt>
-                  <dd>
-                    {fmtDate(newest.hire_date!)}, {agoLabel(daysBetween(newest.hire_date!, now))}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Área</dt>
-                  <dd>{newest.department?.name ?? areaLabel(newest)}</dd>
-                </div>
-              </dl>
-            </Link>
-          ) : (
-            <div className="home-empty">
-              <IconUserPlus width={20} height={20} />
-              <p>{employees.loading ? "Cargando…" : "Ningún empleado tiene fecha de ingreso. Agréguela en la ficha para ver aquí al más reciente."}</p>
-            </div>
-          )}
-        </section>
-          <section className="card">
-          <div className="card-head">
-            <h2>Cumpleaños de {MONTH_NAMES[Number(now.slice(5, 7)) - 1].toLowerCase()}</h2>
-            {birthdays.length > 0 && <span className="caption">{birthdays.length}</span>}
-          </div>
-          <div className="home-list qscroll">
-            {birthdays.map((e) => {
-              const isToday = e.birthday === now.slice(5);
-              return (
-                <Link key={e.id} to={`/empleados/${e.id}`} className={`home-list-row${isToday ? " today" : ""}`}>
-                  <Avatar id={e.id} name={e.full_name} />
-                  <div className="home-grow">
-                    <div className="home-ellipsis">{e.full_name}</div>
-                    <div className="caption">{e.position ?? areaLabel(e)}</div>
-                  </div>
-                  <span className="caption nowrap">{isToday ? "Hoy" : fmtBirthday(e.birthday!)}</span>
-                </Link>
-              );
-            })}
-            {!birthdays.length && <p className="muted">{employees.loading ? "Cargando…" : "Nadie cumple años este mes, o falta la fecha de cumpleaños en las fichas."}</p>}
-          </div>
-        </section>
-          <section className="card home-side-fill">
-            <div className="card-head">
-              <h2>Ausencias próximas</h2>
-              <Link to="/vacaciones" className="caption home-more">
-                Ver vacaciones
-              </Link>
-            </div>
-            {ranges.length ? (
-              <ul className="home-leave qscroll">
-                {ranges.map((r) => (
-                  <li key={r.key}>
-                    <Avatar id={r.employeeId} name={r.employee?.full_name ?? "?"} />
-                    <div className="home-grow">
-                      <div className="home-ellipsis">{r.employee?.full_name ?? `Empleado ${r.employeeId}`}</div>
-                      <div className="caption">
-                        {DAY_OFF_LABEL[r.kind]}, {r.from === r.to ? shortDate(r.from) : `${shortDate(r.from)} – ${shortDate(r.to)}`}
-                      </div>
-                    </div>
-                    {r.from <= now ? <span className="badge home-ok">En curso</span> : <span className="badge">En {plural(daysBetween(now, r.from), "día", "días")}</span>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">{leave.loading ? "Cargando…" : "Nadie tiene vacaciones, compensatorio ni incapacidad en los próximos 30 días."}</p>
-            )}
-          </section>
-        </div>
-        <section className="card" style={{ gridArea: "chart" }}>
-          <div className="card-head">
-            <h2>Asistencia del periodo</h2>
-            <Link to={`/marcaciones?desde=${periodFrom}&hasta=${periodTo}`} className="caption home-more">
+      <div className="ix-grid">
+        <section className="ix-card" style={{ gridArea: "chart" }}>
+          {NAVIDAD && <Acebo className="ix-nv-acebo" size={92} />}
+          <div className="ix-head">
+            <h2>
+              <ChartIcon /> Asistencia del periodo
+            </h2>
+            <Link to={`/marcaciones?desde=${periodFrom}&hasta=${periodTo}`} className="ix-chip sm">
               {fmtRange([periodFrom, periodTo])}
             </Link>
           </div>
           <AttendanceChart entries={entries} lateness={periodRows} range={[periodFrom, periodTo]} loading={periodPunches.loading || summary.loading} />
         </section>
 
-        <section className="card" style={{ gridArea: "late" }}>
-          <div className="card-head">
-            <h2>{hasLate ? "Más tiempo de llegada tarde" : "Hora de entrada"}</h2>
-            <span className="caption">{fmtRange([periodFrom, periodTo])}</span>
+        <section className="ix-card" id="pendientes" style={{ gridArea: "tasks" }}>
+          {NAVIDAD && <Baston className="ix-nv-baston" size={40} />}
+          <div className="ix-head">
+            <h2>
+              <span className="ix-check" aria-hidden>
+                <IconCheck />
+              </span>
+              Pendientes
+            </h2>
+            {!loadingTasks && <span className={`ix-pill${tasks.length ? "" : " calm"}`}>{tasks.length ? plural(tasks.length, "pendiente", "pendientes") : "Al día"}</span>}
+          </div>
+          {tasks.length ? (
+            <ul className="ix-tasks qscroll">
+              {tasks.map((t) => (
+                <li key={t.key} className={`ix-task ${t.tone}`}>
+                  <span className="ix-task-icon" aria-hidden>
+                    <t.icon />
+                  </span>
+                  <p>
+                    {t.count !== undefined && <b className="mono">{t.count}</b>} {t.text}
+                  </p>
+                  <Link to={t.to} className="ix-btn">
+                    {t.action}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="ix-empty">{loadingTasks ? "Cargando…" : "No hay pendientes. Las marcas están al día y cada huella tiene su empleado."}</p>
+          )}
+        </section>
+
+        <section className="ix-card" style={{ gridArea: "late" }}>
+          {NAVIDAD && <Campanas className="ix-nv-campanas" size={74} />}
+          <div className="ix-head">
+            <h2>
+              <IconClock /> {hasLate ? "Más tiempo de llegada tarde" : "Hora de entrada"}
+            </h2>
+            <Link to={`/marcaciones?desde=${periodFrom}&hasta=${periodTo}`} className="ix-more">
+              Ver detalle
+            </Link>
           </div>
           {periodPunches.loading && !periodPunches.data ? (
-            <p className="muted">Cargando…</p>
+            <p className="ix-empty">Cargando…</p>
           ) : hasLate ? (
             <LateRanking rows={periodRows} byId={byId} />
           ) : (
@@ -389,83 +356,165 @@ export function Dashboard() {
           )}
         </section>
 
-        <section className="card" style={{ gridArea: "area" }}>
-          <div className="card-head">
-            <h2>Plantilla activa</h2>
-            <span className="caption">{list.length ? `${list.length} personas` : ""}</span>
+        <section className="ix-card" style={{ gridArea: "area" }}>
+          {NAVIDAD && <FlorPascua className="ix-nv-flor" size={86} />}
+          <div className="ix-head">
+            <h2>
+              <IconUsers /> Planilla activa
+            </h2>
+            <span className="ix-count">{list.length ? `${list.length} personas` : ""}</span>
           </div>
-          {employees.loading && !employees.data ? <p className="muted">Cargando…</p> : <Headcount employees={list} />}
+          {employees.loading && !employees.data ? <p className="ix-empty">Cargando…</p> : <Headcount employees={list} />}
         </section>
 
-        <section className="card" style={{ gridArea: "docs" }}>
-          <div className="card-head">
-            <h2>Expedientes</h2>
-            <Link to="/empleados" className="caption home-more">
+        <section className="ix-card" style={{ gridArea: "docs" }}>
+          {NAVIDAD && <MunecoNieve className="ix-nv-muneco" size={62} />}
+          <div className="ix-head">
+            <h2>
+              <IconFile /> Expedientes
+            </h2>
+            <Link to="/empleados" className="ix-more">
               Ver empleados
             </Link>
           </div>
-          {employees.loading && !employees.data ? <p className="muted">Cargando…</p> : <Paperwork employees={list} />}
+          {employees.loading && !employees.data ? <p className="ix-empty">Cargando…</p> : <Paperwork employees={list} />}
         </section>
 
-        <section className="card" style={{ gridArea: "tasks" }}>
-          <div className="card-head">
-            <h2>Pendientes</h2>
-            <span className="caption">{loadingTasks ? "" : plural(tasks.length, "asunto", "asuntos")}</span>
+        <section className="ix-card ix-cal" style={{ gridArea: "cal" }}>
+          {NAVIDAD && <Acebo className="ix-nv-acebo" size={84} />}
+          <MonthCalendar employees={list} events={events} loading={employees.loading || leave.loading} />
+        </section>
+
+        <section className="ix-card ix-bday" style={{ gridArea: "bday" }}>
+          {NAVIDAD && <Regalo className="ix-nv-regalo" size={78} />}
+          <div className="ix-head">
+            <h2>
+              <IconCake /> Cumpleaños de {MONTH_NAMES[Number(now.slice(5, 7)) - 1].toLowerCase()}
+            </h2>
+            {birthdays.length > 0 && <span className="ix-count">{birthdays.length}</span>}
           </div>
-          {tasks.length ? (
-            <ul className="home-task-list qscroll">
-              {tasks.map((t) => (
-                <li key={t.key} className={`home-task ${t.tone}`}>
-                  <p>
-                    {t.count !== undefined && <b className="mono">{t.count}</b>} {t.text}
-                  </p>
-                  <Link to={t.to} className="btn ghost sm">
-                    {t.action}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">{loadingTasks ? "Cargando…" : "No hay pendientes. Las marcas están al día y cada huella tiene su empleado."}</p>
-          )}
+          <div className="ix-bdays qscroll">
+            {birthdays.map((e) => {
+              const isToday = e.birthday === now.slice(5);
+              return (
+                <Link key={e.id} to={`/empleados/${e.id}`} className={`ix-person${isToday ? " today" : ""}`}>
+                  <span className="ix-avatar" aria-hidden>
+                    {initials(e.full_name)}
+                  </span>
+                  <span className="ix-grow">
+                    <b className="ix-ellipsis">{e.full_name}</b>
+                    <small className="ix-ellipsis">{e.position ?? areaLabel(e)}</small>
+                  </span>
+                  <span className="ix-date">{isToday ? "Hoy" : fmtBirthday(e.birthday!)}</span>
+                </Link>
+              );
+            })}
+            {!birthdays.length && <p className="ix-empty">{employees.loading ? "Cargando…" : "Nadie cumple años este mes, o falta la fecha de cumpleaños en las fichas."}</p>}
+          </div>
         </section>
-
-
-
-
       </div>
     </div>
   );
 }
 
-function Kpi({ label, value, note, to, text }: { label: string; value?: number | string; note: string; to?: string; text?: boolean }) {
+function Kpi({ icon, value, label, badge, spark, to, text }: { icon: React.ReactNode; value?: number | string; label: string; badge?: string; spark?: React.ReactNode; to?: string; text?: boolean }) {
   const body = (
     <>
-      <dt>{label}</dt>
-      <dd className={`home-kpi-value mono${text ? " text" : ""}`}>{value ?? "—"}</dd>
-      <dd className="home-kpi-note">{note}</dd>
+      {NAVIDAD && <CopeteNieve />}
+      <span className="ix-kpi-icon" aria-hidden>
+        {icon}
+      </span>
+      <span className="ix-kpi-body">
+        <b className={`mono${text ? " text" : ""}`}>{value ?? "—"}</b>
+        <span>{label}</span>
+      </span>
+      {badge && <span className="ix-kpi-badge">{badge}</span>}
+      {spark && <span className="ix-kpi-spark">{spark}</span>}
+      {text && to && <IconChevronRight className="ix-kpi-go" aria-hidden />}
     </>
   );
   return to ? (
-    <Link to={to} className="home-kpi">
+    <Link to={to} className="ix-kpi">
       {body}
     </Link>
   ) : (
-    <div className="home-kpi">{body}</div>
+    <div className="ix-kpi">{body}</div>
   );
 }
 
-function Avatar({ id, name, size = 32 }: { id: number; name: string; size?: number }) {
+/** Buscador de empleados activos por nombre o número de huella; abre la ficha. */
+function EmployeeSearch({ employees }: { employees: Employee[] }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState(0);
+  const navigate = useNavigate();
+  const box = useRef<HTMLDivElement>(null);
+  const term = fold(q.trim());
+  const hits = term ? employees.filter((e) => fold(e.full_name).includes(term) || String(e.badge_number ?? "") === term).slice(0, 7) : [];
+  const go = (e: Employee) => {
+    setQ("");
+    setOpen(false);
+    navigate(`/empleados/${e.id}`);
+  };
+
   return (
-    <span className="home-avatar" aria-hidden style={{ width: size, height: size, fontSize: Math.round(size / 2.8), background: AVATAR_COLORS[id % AVATAR_COLORS.length] }}>
-      {initials(name)}
-    </span>
+    <div
+      className="ix-search"
+      ref={box}
+      onBlur={(ev) => {
+        if (!box.current?.contains(ev.relatedTarget as Node)) setOpen(false);
+      }}
+    >
+      <IconSearch aria-hidden />
+      <input
+        type="search"
+        value={q}
+        placeholder="Buscar empleado por nombre o huella…"
+        aria-label="Buscar empleado"
+        role="combobox"
+        aria-expanded={open && hits.length > 0}
+        aria-controls="ix-search-list"
+        onChange={(e) => {
+          setQ(e.target.value);
+          setSel(0);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") setSel((s) => Math.min(hits.length - 1, s + 1));
+          else if (e.key === "ArrowUp") setSel((s) => Math.max(0, s - 1));
+          else if (e.key === "Enter" && hits[sel]) go(hits[sel]);
+          else if (e.key === "Escape") setOpen(false);
+          else return;
+          e.preventDefault();
+        }}
+      />
+      {open && term && (
+        <ul className="ix-search-list" id="ix-search-list" role="listbox">
+          {hits.map((e, i) => (
+            <li key={e.id} role="option" aria-selected={i === sel}>
+              <button type="button" className={i === sel ? "on" : ""} onMouseEnter={() => setSel(i)} onClick={() => go(e)}>
+                <span className="ix-avatar sm" aria-hidden>
+                  {initials(e.full_name)}
+                </span>
+                <span className="ix-grow">
+                  <b className="ix-ellipsis">{e.full_name}</b>
+                  <small className="ix-ellipsis">{e.position ?? areaLabel(e)}</small>
+                </span>
+                {e.badge_number && <small className="mono">#{e.badge_number}</small>}
+              </button>
+            </li>
+          ))}
+          {!hits.length && <li className="ix-search-none">Ningún empleado activo coincide con «{q.trim()}».</li>}
+        </ul>
+      )}
+    </div>
   );
 }
 
 /** Calendario del mes con hoy marcado y un punto en los días con cumpleaños o aniversario de
- *  ingreso; debajo, los próximos eventos. */
-function MonthCalendar({ employees, events }: { employees: Employee[]; events: HomeEvent[] }) {
+ *  ingreso; debajo, los próximos eventos en una línea de tiempo. */
+function MonthCalendar({ employees, events, loading }: { employees: Employee[]; events: HomeEvent[]; loading: boolean }) {
   const now = today();
   const [month, setMonth] = useState(now.slice(0, 7));
   const lead = (new Date(`${month}-01T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -483,27 +532,30 @@ function MonthCalendar({ employees, events }: { employees: Employee[]; events: H
 
   return (
     <>
-      <div className="home-cal-head">
+      <div className="ix-head">
         <h2>
-          {MONTH_NAMES[Number(month.slice(5)) - 1]} {month.slice(0, 4)}
+          <IconCalendar /> Calendario
         </h2>
-        <span className="row" style={{ gap: 2 }}>
+        <span className="ix-cal-nav">
           {month !== now.slice(0, 7) && (
-            <button className="btn ghost sm" onClick={() => setMonth(now.slice(0, 7))}>
+            <button type="button" className="ix-btn" onClick={() => setMonth(now.slice(0, 7))}>
               Hoy
             </button>
           )}
-          <button className="icon-btn" onClick={() => shift(-1)} aria-label="Mes anterior">
-            <IconChevronLeft width={16} height={16} />
+          <button type="button" className="ix-icon-btn" onClick={() => shift(-1)} aria-label="Mes anterior">
+            <IconChevronLeft />
           </button>
-          <button className="icon-btn" onClick={() => shift(1)} aria-label="Mes siguiente">
-            <IconChevronRight width={16} height={16} />
+          <button type="button" className="ix-icon-btn" onClick={() => shift(1)} aria-label="Mes siguiente">
+            <IconChevronRight />
           </button>
         </span>
       </div>
-      <div className="home-cal-grid">
-        {["L", "M", "M", "J", "V", "S", "D"].map((d, i) => (
-          <span key={i} className="home-cal-dow" aria-hidden>
+      <p className="ix-cal-month" aria-live="polite">
+        {MONTH_NAMES[Number(month.slice(5)) - 1]} {month.slice(0, 4)}
+      </p>
+      <div className="ix-cal-grid">
+        {["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"].map((d) => (
+          <span key={d} className="ix-cal-dow" aria-hidden>
             {d}
           </span>
         ))}
@@ -511,7 +563,7 @@ function MonthCalendar({ employees, events }: { employees: Employee[]; events: H
           d ? (
             <span
               key={d}
-              className={`home-cal-day${d === now ? " today" : ""}${marked.has(d) ? " marked" : ""}${d < now ? " past" : ""}`}
+              className={`ix-cal-day${d === now ? " today" : ""}${marked.has(d) ? " marked" : ""}${d < now ? " past" : ""}${NAVIDAD && FIESTAS.includes(d.slice(5)) ? " fiesta" : ""}`}
               title={marked.has(d) ? "Cumpleaños o aniversario de ingreso" : undefined}
             >
               {Number(d.slice(8))}
@@ -521,23 +573,43 @@ function MonthCalendar({ employees, events }: { employees: Employee[]; events: H
           ),
         )}
       </div>
-      <h2 className="home-events-title">Próximos eventos</h2>
-      <div className="home-events qscroll">
+      <h3 className="ix-events-title">Próximos eventos</h3>
+      <ol className="ix-events qscroll">
         {events.map((ev) => (
-          <div key={ev.key} className="home-event">
-            <span className="home-event-date">
-              <b>{Number(ev.date.slice(8))}</b>
-              {MONTHS[Number(ev.date.slice(5, 7)) - 1]}
+          <li key={ev.key}>
+            <span className="ix-event-date">{shortDate(ev.date)}</span>
+            <span className="ix-grow">
+              <span className="ix-ellipsis">{ev.title}</span>
+              <small className="ix-ellipsis">{ev.detail}</small>
             </span>
-            <div className="home-grow">
-              <div className="home-ellipsis">{ev.title}</div>
-              <div className="caption home-ellipsis">{ev.detail}</div>
-            </div>
-            {ev.birthday ? <IconCake width={16} height={16} className="muted" /> : <IconUsers width={16} height={16} className="muted" />}
-          </div>
+          </li>
         ))}
-        {!events.length && <p className="muted">Sin cumpleaños ni aniversarios en los próximos 30 días.</p>}
-      </div>
+        {!events.length && <li className="ix-empty">{loading ? "Cargando…" : "Sin cumpleaños, aniversarios ni ausencias en los próximos 30 días."}</li>}
+      </ol>
     </>
+  );
+}
+
+function BellIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0" />
+    </svg>
+  );
+}
+
+function BoltIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M13 2 3 14h9l-1 8 10-12h-9z" />
+    </svg>
+  );
+}
+
+function ChartIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+      <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+    </svg>
   );
 }

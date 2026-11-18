@@ -3,6 +3,9 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { AREAS, type Role } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { NAVIDAD } from "../lib/temporada";
+import { Destellos, GuirnaldaPino, Nevada } from "./AdornosNavidad";
+import { Guirnalda } from "./Guirnalda";
 import { ROLE_LABEL } from "../lib/format";
 import { IconCalendar, IconChevronDown, IconChevronLeft, IconClock, IconFile, IconHome, IconLink, IconLogout, IconRepeat, IconShield, IconSun, IconUsers, IconUserTie } from "./Icons";
 
@@ -184,7 +187,20 @@ export function Layout() {
           </div>
         </div>
       </aside>
-      <main className="main">
+      {NAVIDAD && (
+        <>
+          <Destellos />
+          <Nevada />
+        </>
+      )}
+      <main className={`main${NAVIDAD && pathname !== "/" ? " nv-techo" : ""}`}>
+        {/* En temporada, cada página (menos Inicio, que la lleva en su saludo) tiene guirnalda arriba. */}
+        {NAVIDAD && pathname !== "/" && (
+          <div className="nv-techo-adorno" aria-hidden>
+            <GuirnaldaPino className="home-garland ix-nv-pino" arcos={4} sag={22} />
+            <Guirnalda className="home-garland" arcos={4} focos={7} sag={22} />
+          </div>
+        )}
         <Outlet />
       </main>
     </div>

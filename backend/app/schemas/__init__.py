@@ -326,10 +326,15 @@ class ManualCompensatoryIn(BaseModel):
 
 
 class CompensatoryPaymentIn(BaseModel):
-    """«Pagado»: el asueto trabajado (holiday_id; negativo si es un «Otro») se pagó en dinero."""
+    """«Pagado»: el asueto trabajado (holiday_id; negativo si es un «Otro») se pagó en dinero.
+    «Aplica para llegadas tarde» (reason=tardanza): sus horas se restan de las llegadas tarde de la
+    quincena del día elegido (applied_date)."""
 
     employee_id: int
     holiday_id: int
+    reason: Literal["pagado", "tardanza"] = "pagado"
+    # Solo «tardanza»: día elegido en el calendario (por defecto, hoy).
+    applied_date: date | None = None
 
 
 class ManualCompensatoryOut(ORM):
@@ -396,6 +401,8 @@ class VacationPeriodOut(BaseModel):
     settled: bool
     notes: str | None
     pending: int
+    # Días del período aplicados a llegadas tarde (no se descansaron).
+    late_days: list[date] = []
 
 
 class VacationStatusOut(BaseModel):
@@ -416,6 +423,13 @@ class VacationPeriodIn(BaseModel):
     notes: str | None = Field(default=None, max_length=500)
 
 
+class VacationLateCreditIn(BaseModel):
+    """«Aplica para llegadas tarde» en Vacaciones: el día elegido en el calendario."""
+
+    period_start: date
+    work_date: date
+
+
 class HolidayIn(BaseModel):
     day: date
     name: str = Field(min_length=1, max_length=120)
@@ -431,6 +445,14 @@ class HolidayOut(ORM):
     name: str
 
 
+class LateCreditOut(BaseModel):
+    """Compensatorio aplicado a llegadas tarde."""
+
+    holiday: HolidayOut
+    minutes: int
+    applied_date: date
+
+
 class CompensatoryStatusOut(BaseModel):
     """Compensatorios del empleado: asuetos que marcó (ganados), los que no marcó (perdidos),
     los días compensatorio ya asignados y el saldo que le queda."""
@@ -444,6 +466,8 @@ class CompensatoryStatusOut(BaseModel):
     paid: list[HolidayOut] = []
     # Dados de baja como ajuste de saldo (reinicio): no se tomaron ni se pagaron.
     adjusted: list[HolidayOut] = []
+    # Aplicados a llegadas tarde: cuántos minutos descuentan y en qué quincena.
+    late_applied: list["LateCreditOut"] = []
     balance: int
 
 
@@ -543,6 +567,8 @@ class LatenessOut(BaseModel):
     swapped_from: date | None = None
     shift_end: datetime | None = None
     night_seconds: int = 0
+    # Segundos de llegada tarde de este día cubiertos con un compensatorio («Aplica para llegadas tarde»).
+    credited_seconds: int = 0
 
 
 class ExcelTextOut(BaseModel):

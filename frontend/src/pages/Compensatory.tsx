@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { IconCalendar, IconCheck, IconChevronLeft, IconChevronRight, IconPlus, IconSearch, IconX } from "../components/Icons";
+import { AplicaTardanzaModal, fmtHours, quincenaLabel } from "../components/AplicaTardanza";
 import { Modal } from "../components/Modal";
 import { RowMenu } from "../components/RowMenu";
 import { api, AREAS, type Area, type CompensatoryStatus, type Employee, type Holiday, type Page, type ShiftDayOff, type ShiftTemplate } from "../lib/api";
@@ -685,7 +686,9 @@ function CompensatoryDetail({
   const pending = status?.available ?? [];
   const paid = status?.paid ?? [];
   const adjusted = status?.adjusted ?? [];
-  const paidIds = new Set([...paid, ...adjusted].map((h) => h.id));
+  const lateApplied = status?.late_applied ?? [];
+  const [lateFor, setLateFor] = useState<Holiday | null>(null);
+  const paidIds = new Set([...paid, ...adjusted, ...lateApplied.map((l) => l.holiday)].map((h) => h.id));
   // Los pagados no se toman: no se reparten entre los días compensatorio ni se pueden elegir al editar.
   const usable = earned.filter((h) => !paidIds.has(h.id));
   const lost = status?.lost ?? [];
@@ -714,7 +717,7 @@ function CompensatoryDetail({
   return (
     <Modal
       title={`Compensatorio de ${employee.full_name}`}
-      subtitle={`${earned.length} ganado${earned.length === 1 ? "" : "s"} · ${status?.taken ?? 0} tomado${status?.taken === 1 ? "" : "s"}${paid.length ? ` · ${paid.length} pagado${paid.length === 1 ? "" : "s"}` : ""}${adjusted.length ? ` · ${adjusted.length} ajustado${adjusted.length === 1 ? "" : "s"}` : ""} · saldo ${balance > 0 ? `+${balance}` : balance}`}
+      subtitle={`${earned.length} ganado${earned.length === 1 ? "" : "s"} · ${status?.taken ?? 0} tomado${status?.taken === 1 ? "" : "s"}${paid.length ? ` · ${paid.length} pagado${paid.length === 1 ? "" : "s"}` : ""}${adjusted.length ? ` · ${adjusted.length} ajustado${adjusted.length === 1 ? "" : "s"}` : ""}${lateApplied.length ? ` · ${lateApplied.length} a llegadas tarde` : ""} · saldo ${balance > 0 ? `+${balance}` : balance}`}
       onClose={onClose}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -729,13 +732,23 @@ function CompensatoryDetail({
                   <span className="cp-list-date">{fmtDate(h.day)}</span>
                   <span className="cp-list-main">
                     <b>{h.name}</b>
-                    <small>Trabajó el asueto · compensatorio por tomar</small>
+                    <small>{h.id < 0 ? "Agregado por RRHH · compensatorio por tomar" : "Trabajó el asueto · compensatorio por tomar"}</small>
                   </span>
                   <span className="lv-status warn">Pendiente</span>
                   {canEdit && (
-                    <button className="btn ghost sm" disabled={payBusy !== null} onClick={() => setPaid(h)} title="Se pagó en dinero: deja de estar pendiente y baja el saldo">
-                      {payBusy === h.id ? "Guardando…" : "Pagado"}
-                    </button>
+                    <span className="cp-actions">
+                      <button className="btn ghost sm" disabled={payBusy !== null} onClick={() => setPaid(h)} title="Se pagó en dinero: deja de estar pendiente y baja el saldo">
+                        {payBusy === h.id ? "Guardando…" : "Pagado"}
+                      </button>
+                      <button
+                        className="btn ghost sm"
+                        disabled={payBusy !== null}
+                        onClick={() => setLateFor(h)}
+                        title="Sus horas (las que marcó ese día, hasta 8 h) se restan de las llegadas tarde de la quincena que elija"
+                      >
+                        Aplica para llegadas tarde
+                      </button>
+                    </span>
                   )}
                 </li>
               ))}
@@ -770,6 +783,47 @@ function CompensatoryDetail({
               ))}
             </ul>
           </section>
+        )}
+
+        {lateApplied.length > 0 && (
+          <section className="modal-sec">
+            <span className="modal-label">
+              Aplicados a llegadas tarde<small>sus horas se restan de las llegadas tarde de esa quincena</small>
+            </span>
+            <ul className="cp-list">
+              {lateApplied.map(({ holiday: h, minutes, applied_date }) => (
+                <li key={h.id}>
+                  <span className="cp-list-date">{fmtDate(h.day)}</span>
+                  <span className="cp-list-main">
+                    <b>{h.name}</b>
+                    <small>
+                      {fmtHours(minutes)} a las llegadas tarde del {quincenaLabel(applied_date)} (día {fmtDate(applied_date)})
+                    </small>
+                  </span>
+                  <span className="lv-status ok">Aplicado</span>
+                  {canEdit && (
+                    <button className="btn ghost sm" disabled={payBusy !== null} onClick={() => setPaid(h, true)} title="Vuelve a dejarlo pendiente y devuelve la llegada tarde">
+                      {payBusy === h.id ? "Guardando…" : "Deshacer"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {lateFor && (
+          <AplicaTardanzaModal
+            title="Aplica para llegadas tarde"
+            what={`${lateFor.name} (${fmtDate(lateFor.day)})`}
+            hours={lateFor.id < 0 ? "8 h" : "las horas que marcó ese día (hasta 8 h)"}
+            onClose={() => setLateFor(null)}
+            onApply={async (day) => {
+              await api.post("/schedules/compensatory-payments", { employee_id: employee.id, holiday_id: lateFor.id, reason: "tardanza", applied_date: day });
+              setLateFor(null);
+              onChanged();
+            }}
+          />
         )}
 
         {adjusted.length > 0 && (

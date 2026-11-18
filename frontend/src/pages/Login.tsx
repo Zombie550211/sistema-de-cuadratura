@@ -2,8 +2,10 @@ import { useState, type CSSProperties, type FormEvent, type KeyboardEvent } from
 
 import { IconEye, IconEyeOff } from "../components/Icons";
 import { useNow } from "../components/LiveClock";
+import { NocheBuena } from "../components/NocheBuena";
 import { useAuth } from "../lib/auth";
 import { fmtDayLabel, TZ } from "../lib/format";
+import { NAVIDAD } from "../lib/temporada";
 
 /** Usuario recordado en este navegador (opcional, nunca la contraseña). */
 const REMEMBER_KEY = "connecting.login.usuario";
@@ -58,8 +60,14 @@ export function Login() {
 
   return (
     <div className="lg">
-      <GalaxyScene />
-      <Mountains />
+      {NAVIDAD ? (
+        <NocheBuena />
+      ) : (
+        <>
+          <GalaxyScene />
+          <Mountains />
+        </>
+      )}
 
       <main className="lg-card">
         <h1>Iniciar sesión</h1>

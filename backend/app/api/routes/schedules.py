@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, HR, Staff
 from app.core.config import get_settings
-from app.models import CompensatoryPayment, Employee, EmployeeStatus, Holiday, HolidayWorker, ManualCompensatory, ShiftAssignment, ShiftDayOff, ShiftTemplate, VacationPeriod
+from app.models import CompensatoryPayment, Employee, EmployeeStatus, Holiday, HolidayWorker, ManualCompensatory, ShiftAssignment, ShiftDayOff, ShiftTemplate, VacationLateCredit, VacationPeriod
 from app.schemas import (
     BulkAssignIn,
     BulkAssignOut,
@@ -15,6 +15,7 @@ from app.schemas import (
     HolidayIn,
     HolidayWorkersIn,
     HolidayOut,
+    LateCreditOut,
     ShiftAssignmentOut,
     LeaveBulkIn,
     LeaveBulkOut,
@@ -27,13 +28,14 @@ from app.schemas import (
     ShiftTemplateIn,
     ShiftTemplateOut,
     ShiftUpdateIn,
+    VacationLateCreditIn,
     VacationPeriodIn,
     VacationPeriodOut,
     VacationStatusOut,
 )
 from app.services import audit, compensatory, crm_push
 from app.services.compensatory import START as COMP_START
-from app.services.compensatory import compensatory_status, data_years, ensure_years
+from app.services.compensatory import LATE_CREDIT_MINUTES, compensatory_status, data_years, ensure_years, worked_minutes
 from app.services.vacations import PeriodRecord, anniversary, completed_years, vacation_status
 
 router = APIRouter(prefix="/schedules", tags=["horarios"])
@@ -287,7 +289,10 @@ def _vacation_out(status) -> dict:
         hire_date=status.hire_date,
         years=status.years,
         next_date=status.next_date,
-        periods=[VacationPeriodOut(start=p.start, end=p.end, rested=p.rested, worked=p.worked, settled=p.settled, notes=p.notes, pending=p.pending) for p in status.periods],
+        periods=[
+            VacationPeriodOut(start=p.start, end=p.end, rested=p.rested, worked=p.worked, settled=p.settled, notes=p.notes, pending=p.pending, late_days=p.late_days)
+            for p in status.periods
+        ],
         extra=status.extra,
         pending=status.pending,
     )
@@ -299,8 +304,17 @@ def list_vacations(db: DB, _: Staff, area: Annotated[str | None, Query(max_lengt
     15 días por año cumplido, con los días descansados, los trabajados y los pendientes."""
     today = datetime.now(get_settings().tz).date()
     employees = _active_employees(db, area)
+    return [VacationStatusOut(employee_id=e.id, **_vacation_out(vs)) for e, vs in zip(employees, list_vacations_for(db, employees, today))]
+
+
+def list_vacations_for(db, employees: list[Employee], today: date):
+    """Estado de vacaciones de cada empleado (mismo orden): descansados, trabajados, aplicados a
+    llegadas tarde y pendientes por período."""
     ids = [e.id for e in employees]
     rested: dict[int, list[date]] = {}
+    late_days: dict[tuple[int, date], list[date]] = {}
+    for c in db.scalars(select(VacationLateCredit).where(VacationLateCredit.employee_id.in_(ids))):
+        late_days.setdefault((c.employee_id, c.period_start), []).append(c.work_date)
     for emp_id, day in db.execute(
         select(ShiftDayOff.employee_id, ShiftDayOff.work_date).where(ShiftDayOff.kind == "vacacion", ShiftDayOff.employee_id.in_(ids))
     ):
@@ -308,10 +322,9 @@ def list_vacations(db: DB, _: Staff, area: Annotated[str | None, Query(max_lengt
     records: dict[int, dict[date, PeriodRecord]] = {}
     for r in db.scalars(select(VacationPeriod).where(VacationPeriod.employee_id.in_(ids))):
         records.setdefault(r.employee_id, {})[r.period_start] = PeriodRecord(r.worked_days, r.settled, r.notes)
-    return [
-        VacationStatusOut(employee_id=e.id, **_vacation_out(vacation_status(e.hire_date, today, rested.get(e.id, []), records.get(e.id))))
-        for e in employees
-    ]
+    for (emp_id, start), days in late_days.items():
+        records.setdefault(emp_id, {}).setdefault(start, PeriodRecord()).late_days = days
+    return [vacation_status(e.hire_date, today, rested.get(e.id, []), records.get(e.id)) for e in employees]
 
 
 @router.put("/vacations/{employee_id}/periods/{period_start}", status_code=status.HTTP_204_NO_CONTENT)
@@ -332,6 +345,42 @@ def save_vacation_period(employee_id: int, period_start: date, data: VacationPer
     record.worked_days, record.settled, record.notes = data.worked_days, data.settled, data.notes
     db.flush()
     audit.record(db, user, "vacaciones", "vacation_period", record.id, {"empleado": employee_id, "periodo": period_start.isoformat(), **data.model_dump()})
+    db.commit()
+
+
+@router.post("/vacations/{employee_id}/late-credits", status_code=status.HTTP_204_NO_CONTENT)
+def add_vacation_late_credit(employee_id: int, data: VacationLateCreditIn, db: DB, user: HR):
+    """«Aplica para llegadas tarde»: un día de vacación pendiente del período no se descansa; sus 8 h
+    se restan de las llegadas tarde de la quincena del día elegido."""
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Empleado no encontrado")
+    today = datetime.now(get_settings().tz).date()
+    if employee.hire_date is None or data.period_start not in {
+        anniversary(employee.hire_date, n) for n in range(1, completed_years(employee.hire_date, today) + 1)
+    }:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ese período de vacaciones no existe para el empleado")
+    [vs] = list_vacations_for(db, [employee], today)
+    period = next((p for p in vs.periods if p.start == data.period_start), None)
+    if period is None or period.pending <= 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese período ya no tiene días pendientes")
+    exists = db.scalar(select(VacationLateCredit).where(VacationLateCredit.employee_id == employee_id, VacationLateCredit.work_date == data.work_date))
+    if exists is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese día ya está aplicado a llegadas tarde")
+    db.add(VacationLateCredit(employee_id=employee_id, period_start=data.period_start, work_date=data.work_date, minutes=LATE_CREDIT_MINUTES, created_by_id=user.id))
+    audit.record(db, user, "aplica_tardanza", "vacation_late_credit", employee_id,
+                 {"periodo": data.period_start.isoformat(), "dia": data.work_date.isoformat(), "minutos": LATE_CREDIT_MINUTES})
+    db.commit()
+
+
+@router.delete("/vacations/{employee_id}/late-credits/{work_date}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_vacation_late_credit(employee_id: int, work_date: date, db: DB, user: HR):
+    """Deshace «Aplica para llegadas tarde»: el día vuelve a quedar pendiente en su período."""
+    credit = db.scalar(select(VacationLateCredit).where(VacationLateCredit.employee_id == employee_id, VacationLateCredit.work_date == work_date))
+    if credit is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese día no estaba aplicado a llegadas tarde")
+    audit.record(db, user, "deshacer_tardanza", "vacation_late_credit", employee_id, {"dia": work_date.isoformat()})
+    db.delete(credit)
     db.commit()
 
 
@@ -399,14 +448,18 @@ def list_compensatory(db: DB, _: Staff, area: Annotated[str | None, Query(max_le
     ensure_years(db, data_years(db, today))
     db.commit()
     return [
-        CompensatoryStatusOut(employee_id=s.employee_id, earned=s.earned, lost=s.lost, taken=s.taken, available=s.available, paid=s.paid, adjusted=s.adjusted, balance=s.balance)
+        CompensatoryStatusOut(
+            employee_id=s.employee_id, earned=s.earned, lost=s.lost, taken=s.taken, available=s.available, paid=s.paid, adjusted=s.adjusted,
+            late_applied=[LateCreditOut(holiday=h, minutes=m, applied_date=d) for h, m, d in s.late_applied], balance=s.balance,
+        )
         for s in compensatory_status(db, _active_employees(db, area), today)
     ]
 
 
 @router.post("/compensatory-payments", status_code=status.HTTP_204_NO_CONTENT)
 def mark_compensatory_paid(data: CompensatoryPaymentIn, db: DB, user: HR):
-    """«Pagado»: el asueto trabajado pendiente se pagó en dinero; deja de estar disponible."""
+    """«Pagado»: el asueto trabajado pendiente se pagó en dinero; deja de estar disponible.
+    «Aplica para llegadas tarde»: sus horas se restan de las llegadas tarde de la quincena del día elegido."""
     employee = db.get(Employee, data.employee_id)
     if employee is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Empleado no encontrado")
@@ -415,8 +468,20 @@ def mark_compensatory_paid(data: CompensatoryPaymentIn, db: DB, user: HR):
     holiday = next((h for h in s.available if h.id == data.holiday_id), None)
     if holiday is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ese compensatorio ya no está pendiente")
-    db.add(CompensatoryPayment(employee_id=employee.id, holiday_id=holiday.id, earned_date=holiday.day, created_by_id=user.id))
-    audit.record(db, user, "pagado", "compensatory_payment", employee.id, {"asueto": holiday.day.isoformat(), "nombre": holiday.name})
+    if data.reason == "tardanza":
+        # Las horas que marcó ese asueto (hasta una jornada); un «Otro» o un asueto sin marcas vale 8 h.
+        worked = worked_minutes(db, employee.id, holiday.day) if holiday.id > 0 else None
+        minutes = min(worked, LATE_CREDIT_MINUTES) if worked else LATE_CREDIT_MINUTES
+        applied = data.applied_date or today
+        db.add(CompensatoryPayment(
+            employee_id=employee.id, holiday_id=holiday.id, earned_date=holiday.day, reason="tardanza",
+            minutes=minutes, applied_date=applied, created_by_id=user.id,
+        ))
+        audit.record(db, user, "aplica_tardanza", "compensatory_payment", employee.id,
+                     {"asueto": holiday.day.isoformat(), "nombre": holiday.name, "minutos": minutes, "dia": applied.isoformat()})
+    else:
+        db.add(CompensatoryPayment(employee_id=employee.id, holiday_id=holiday.id, earned_date=holiday.day, created_by_id=user.id))
+        audit.record(db, user, "pagado", "compensatory_payment", employee.id, {"asueto": holiday.day.isoformat(), "nombre": holiday.name})
     db.commit()
 
 

@@ -76,6 +76,27 @@ def data_years(db: Session, today: date) -> range:
     return range(start, today.year + 2)
 
 
+# Lo que descuenta de las llegadas tarde un día aplicado («Aplica para llegadas tarde»): una
+# jornada de 8 h, o las horas que marcó ese día si fueron menos.
+LATE_CREDIT_MINUTES = 8 * 60
+
+
+def worked_minutes(db: Session, employee_id: int, day: date) -> int | None:
+    """Minutos entre la primera y la última marca válida del empleado ese día (None si no marcó)."""
+    tz = get_settings().tz
+    lo, hi = db.execute(
+        select(func.min(Punch.punched_at), func.max(Punch.punched_at)).where(
+            Punch.employee_id == employee_id,
+            Punch.deleted_at.is_(None),
+            Punch.is_double_tap.is_(False),
+            Punch.punched_at >= datetime.combine(day, time.min, tz),
+            Punch.punched_at < datetime.combine(day + timedelta(days=1), time.min, tz),
+        )
+    ).one()
+    if lo is None or hi is None or hi <= lo:
+        return None
+    return int((hi - lo).total_seconds() // 60)
+
 @dataclass
 class CompensatoryStatus:
     employee_id: int
@@ -88,12 +109,14 @@ class CompensatoryStatus:
     paid: list[Holiday] = field(default_factory=list)
     # Ganados que RRHH dio de baja como ajuste de saldo (no se pagaron ni se tomaron).
     adjusted: list[Holiday] = field(default_factory=list)
+    # Ganados aplicados a llegadas tarde: (asueto, minutos que descuenta, día elegido).
+    late_applied: list[tuple[Holiday, int, date]] = field(default_factory=list)
 
     @property
     def balance(self) -> int:
         # Todos los asuetos trabajados cuentan y están disponibles, también los anteriores al
         # 15/09/2026 (en la UI esos salen en gris). Saldo = ganados menos tomados y pagados.
-        return len(self.earned) - self.taken - len(self.paid) - len(self.adjusted)
+        return len(self.earned) - self.taken - len(self.paid) - len(self.adjusted) - len(self.late_applied)
 
 
 TAG = re.compile(r"Compensatorio (\d{2}/\d{2}/\d{4})")
@@ -171,11 +194,12 @@ def compensatory_status(db: Session, employees: list[Employee], today: date) -> 
             manual.setdefault(m.employee_id, []).append(m)
 
     paid_ids: dict[int, dict[int, str]] = {}
+    late_info: dict[tuple[int, int], tuple[int, date]] = {}
     if ids:
-        for emp_id, hid, reason in db.execute(
-            select(CompensatoryPayment.employee_id, CompensatoryPayment.holiday_id, CompensatoryPayment.reason).where(CompensatoryPayment.employee_id.in_(ids))
-        ):
-            paid_ids.setdefault(emp_id, {})[hid] = reason
+        for p in db.scalars(select(CompensatoryPayment).where(CompensatoryPayment.employee_id.in_(ids))):
+            paid_ids.setdefault(p.employee_id, {})[p.holiday_id] = p.reason
+            if p.reason == "tardanza":
+                late_info[(p.employee_id, p.holiday_id)] = (p.minutes or LATE_CREDIT_MINUTES, p.applied_date or p.earned_date)
 
     out = []
     for e in employees:
@@ -204,6 +228,7 @@ def compensatory_status(db: Session, employees: list[Employee], today: date) -> 
         mine_paid = paid_ids.get(e.id, {})
         s.paid = [h for h in s.earned if mine_paid.get(h.id) == "pagado"]
         s.adjusted = [h for h in s.earned if mine_paid.get(h.id) == "ajuste"]
+        s.late_applied = [(h, *late_info[(e.id, h.id)]) for h in s.earned if mine_paid.get(h.id) == "tardanza"]
         s.available = unused([h for h in s.earned if h.id not in mine_paid], notes.get(e.id, []))
         out.append(s)
     return out

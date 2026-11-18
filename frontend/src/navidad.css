@@ -1,0 +1,185 @@
+/* ---------- Tema de Navidad («Nochebuena») ----------
+   Se activa solo con <html data-tema="navidad"> (ver lib/temporada.ts). Sobrio: verde pino en los
+   paneles oscuros, verde acebo como acento, rojo pascua solo en detalles y oro en las luces.
+   Lo único que se mueve es la guirnalda. Para quitarlo basta con que no esté el atributo. */
+
+/* Las luces respiran en todas las temporadas que usen la guirnalda. */
+.gz { display: block; pointer-events: none; overflow: visible; }
+.gz-cable { stroke: var(--gz-cable, #1b2a22); }
+.gz-halo { animation: gzHalo 3.6s ease-in-out infinite; animation-delay: calc(var(--d) * -1); }
+.gz-bulb { animation: gzBulb 3.6s ease-in-out infinite; animation-delay: calc(var(--d) * -1); }
+@keyframes gzHalo { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes gzBulb { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .gz-halo, .gz-bulb { animation: none; } .gz-halo { opacity: 0.7; } }
+
+:root[data-tema="navidad"] {
+  --nv-pino: #10291f;
+  --nv-pino-hondo: #08170f;
+  --nv-acebo: #1d6b48;
+  --nv-pascua: #b4232f;
+  --nv-oro: #d4a64a;
+
+  --bg: #f2f5f3;
+  --accent: var(--nv-acebo);
+  --accent-bright: #17573a;
+  --accent-deep: #2e8a60;
+  --accent-soft: #eaf4ee;
+  --shadow-glow: rgba(46, 138, 96, 0.45) 0px 0px 12px 0px;
+  --shadow-hover: rgba(29, 107, 72, 0.25) 0px 14px 40px 0px;
+}
+
+/* Barra lateral: de café a verde pino, con oro en lugar del naranja. */
+:root[data-tema="navidad"] .sb-panel {
+  --sb-text: #eef4ef; --sb-muted: rgba(238, 244, 239, 0.7); --sb-orange: var(--nv-oro);
+  background: linear-gradient(180deg, #15372a 0%, #0d2419 55%, #08170f 100%);
+  box-shadow: 0 24px 48px rgba(4, 16, 10, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+:root[data-tema="navidad"] .sb-menu { background: rgba(14, 38, 28, 0.98); }
+:root[data-tema="navidad"] .sb-toggle { background: #15372a; }
+:root[data-tema="navidad"] .sb-toggle:hover { background: #1d4a38; }
+:root[data-tema="navidad"] .sb-avatar { background: linear-gradient(135deg, #f1d9a0, var(--nv-oro)); color: #20180a; }
+
+/* Inicio: banda verde pino con la guirnalda colgando del borde superior. */
+:root[data-tema="navidad"] .home-hero { background: var(--nv-pino); padding-top: 64px; }
+.home-garland { --gz-cable: #3f6455; position: absolute; top: 0; left: 0; width: 100%; height: 62px; }
+:root[data-tema="navidad"] .home-date,
+:root[data-tema="navidad"] .home-lead,
+:root[data-tema="navidad"] .home-today-head,
+:root[data-tema="navidad"] .home-today-figure span,
+:root[data-tema="navidad"] .home-today-note,
+:root[data-tema="navidad"] .home-today-split dt { color: #cfdcd4; }
+:root[data-tema="navidad"] .home-hero .btn { background: var(--nv-pascua); }
+:root[data-tema="navidad"] .home-hero .btn.home-btn-quiet { background: transparent; border-color: #2f5546; color: #e6efe9; }
+:root[data-tema="navidad"] .home-hero .btn.home-btn-quiet:hover { border-color: #5f8a77; }
+:root[data-tema="navidad"] .home-today { background: rgba(6, 21, 15, 0.7); border-color: rgba(212, 166, 74, 0.28); }
+:root[data-tema="navidad"] .home-meter { background: #2a4a3d; }
+:root[data-tema="navidad"] .home-meter i { background: var(--nv-oro); }
+:root[data-tema="navidad"] .home-today-split div + div { border-left-color: #2a4a3d; }
+:root[data-tema="navidad"] .home-quote blockquote { color: var(--nv-pino); box-shadow: 0 18px 40px rgba(2, 12, 8, 0.4); }
+:root[data-tema="navidad"] .home-quote blockquote::before,
+:root[data-tema="navidad"] .home-quote blockquote::after { color: var(--nv-pascua); }
+:root[data-tema="navidad"] .home-cal-day.today { background: var(--nv-pascua); }
+:root[data-tema="navidad"] .home-cal-day.today.marked::after { background: #ffe1a3; }
+:root[data-tema="navidad"] .home-cal-day.marked::after { background: var(--nv-acebo); }
+
+/* Login: noche de pinos (components/NocheBuena.tsx). */
+:root[data-tema="navidad"] .lg { background: #030b08; }
+.lg-garland { position: absolute; top: 0; left: 0; z-index: 0; width: 100%; height: clamp(120px, 13vw, 190px); }
+:root[data-tema="navidad"] .lg-card { background: rgba(6, 22, 15, 0.35); border-color: rgba(233, 214, 170, 0.28); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 214, 140, 0.12); }
+:root[data-tema="navidad"] .lg-submit { background-color: var(--nv-pascua); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5); }
+:root[data-tema="navidad"] .lg-submit:hover:not(:disabled) { background-color: #c8323d; }
+:root[data-tema="navidad"] .lg-check input { accent-color: var(--nv-pascua); }
+
+/* ---------- Inicio oscuro (pages/Dashboard.tsx + components/AdornosNavidad.tsx) ----------
+   Adornos con volumen: bolas que se mecen colgando de la guirnalda, arbolito en la frase, acebo en
+   las esquinas, regalo en Cumpleaños, nieve sobre los indicadores y una nevada suave. Solo se
+   animan transform (bolas y copos), así que en reposo casi no gasta CPU. */
+.ix-navidad { position: relative; }
+.ix-navidad .ix-card { position: relative; }
+
+/* Nevada: capa fija encima del contenido pero sin bloquear clics. */
+.nv3-nevada { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
+/* Bolas colgando sobre la tarjeta de la frase. */
+.ix-nv-bolas { position: absolute; top: 4px; right: 18px; z-index: 3; display: flex; align-items: flex-start; gap: 14px; pointer-events: none; }
+.nv3-colgante { display: flex; flex-direction: column; align-items: center; transform-origin: 50% 0; animation: nv3Mece 5s ease-in-out var(--d) infinite alternate; }
+.nv3-colgante > i { display: block; width: 1.5px; background: linear-gradient(#d9a93f, #8a6a2a); }
+.nv3-colgante > svg { margin-top: -4px; filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.55)); }
+@keyframes nv3Mece { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+
+/* Arbolito en lugar del rayo de la frase. */
+.ix-navidad .ix-quote-icon { width: 60px; height: auto; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.5)); }
+.nv3-brillo { animation: gzHalo 3.6s ease-in-out infinite; }
+
+/* Acebo en la esquina superior derecha de Asistencia y Calendario. */
+.ix-nv-acebo { position: absolute; top: -20px; right: -12px; z-index: 2; transform: rotate(12deg); filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.55)); pointer-events: none; }
+.ix-navidad .ix-card:has(> .ix-nv-acebo) .ix-head { padding-right: 34px; }
+
+/* Regalo abajo a la derecha de Cumpleaños. */
+.ix-nv-regalo { position: absolute; right: 16px; bottom: 12px; filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.45)); pointer-events: none; }
+.ix-navidad .ix-bday .ix-bdays { padding-bottom: 70px; }
+
+/* Nieve acumulada sobre los indicadores. */
+.nv3-nieve { position: absolute; top: 0; left: 0; z-index: 2; width: 100%; height: 16px; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35)); pointer-events: none; }
+.ix-navidad .ix-kpi { padding-top: 24px; }
+
+/* Calendario: Nochebuena, Navidad, Fin de año y Año nuevo con anillo dorado. */
+.ix-cal-day.fiesta:not(.today) { color: #ffd77a; box-shadow: inset 0 0 0 1.5px rgba(217, 169, 63, 0.75), 0 0 10px rgba(217, 169, 63, 0.35); }
+
+@media (max-width: 960px) { .ix-nv-bolas { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .nv3-nevada { display: none; }
+  .nv3-colgante, .nv3-brillo { animation: none; }
+}
+
+/* ---------- Más decoración del Inicio ---------- */
+/* Guirnalda de pino detrás de las luces. */
+.ix-nv-pino { z-index: 0; }
+.ix-navidad .ix-hero > .home-garland:not(.ix-nv-pino) { z-index: 1; }
+.ix-navidad .ix-hero:has(.home-garland) { padding-top: 70px; }
+
+/* Gorro de Santa sobre el círculo del saludo. */
+.ix-navidad .ix-hello-badge { position: relative; }
+.ix-nv-gorro { position: absolute; top: -40px; left: 30px; width: 84px; transform: rotate(16deg); filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.45)); }
+
+/* Nieve acumulada sobre el borde de todas las tarjetas. */
+.ix-navidad .ix-card::before {
+  content: ""; position: absolute; top: -7px; left: 10px; right: 10px; height: 18px; z-index: 1; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 22' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.6' stop-color='%23e6f0ee'/%3E%3Cstop offset='1' stop-color='%23a9c2bc'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M6 7 C20 0 40 1 60 3 C90 0 120 2 150 2 C190 0 230 3 270 2 C310 0 350 1 380 3 C392 4 398 6 394 9 C386 13 380 10 370 12 C360 17 352 18 346 13 C336 9 320 12 300 11 C284 11 280 19 270 18 C262 17 262 11 246 11 C228 11 224 14 210 13 C198 12 196 9 180 10 C166 11 162 20 152 19 C144 18 146 11 128 11 C110 11 106 15 92 14 C80 13 80 9 64 10 C50 11 46 17 38 16 C30 15 30 11 20 11 C10 11 2 10 6 7 Z' fill='url(%23g)'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35));
+}
+
+/* Adornos en las tarjetas. */
+.ix-nv-baston { position: absolute; top: -40px; right: 140px; z-index: 2; transform: rotate(-12deg); filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.45)); pointer-events: none; }
+.ix-nv-campanas { position: absolute; top: -50px; right: 24px; z-index: 2; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5)); pointer-events: none; transform-origin: 50% 0; animation: nv3Mece 4s ease-in-out infinite alternate; }
+.ix-nv-flor { position: absolute; top: -30px; right: -18px; z-index: 2; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5)); pointer-events: none; }
+.ix-navidad .ix-card:has(> .ix-nv-flor) .ix-head { padding-right: 60px; }
+.ix-nv-muneco { position: absolute; top: -56px; right: 130px; z-index: 2; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.45)); pointer-events: none; }
+
+/* Destellos dorados del fondo. */
+.nv3-destellos { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.nv3-destellos svg { position: absolute; opacity: 0; animation: nv3Titila 4s ease-in-out infinite; filter: drop-shadow(0 0 4px rgba(255, 214, 120, 0.8)); }
+@keyframes nv3Titila { 0%, 100% { opacity: 0; transform: scale(0.4); } 50% { opacity: 0.8; transform: scale(1); } }
+
+@media (max-width: 960px) { .ix-nv-baston, .ix-nv-muneco, .ix-nv-campanas { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ix-nv-campanas, .nv3-destellos svg { animation: none; }
+  .nv3-destellos svg { opacity: 0.5; }
+}
+
+/* Rendimiento: los destellos titilan detrás de las tarjetas; con el desenfoque de fondo activo el
+   navegador tendría que volver a desenfocar cada cuadro. En temporada las tarjetas van sin él, y
+   todo lo que se mueve va en su propia capa y sin filtros. */
+.ix-navidad .ix-card { backdrop-filter: none; background: rgba(11, 29, 23, 0.86); }
+.nv3-destellos svg { filter: none; }
+.nv3-colgante, .ix-nv-campanas { will-change: transform; }
+.nv3-destellos svg { will-change: transform, opacity; }
+.ix-nv-gorro { top: -24px; left: 40px; width: 90px; }
+
+/* Nevada en dos capas (reemplaza los copos sueltos): cada capa mide el doble del alto de la
+   pantalla, repite su mosaico de copos y baja una pantalla entera en bucle. */
+.nv3-nevada .nv3-capa { position: absolute; left: 0; top: -100vh; width: 100%; height: 200vh; will-change: transform; animation: nv3Capa linear infinite; }
+.nv3-capa.lejos { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='300'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.55' stop-color='%23eef6f3'/%3E%3Cstop offset='1' stop-color='%23eef6f3' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cg id='a'%3E%3Cpath d='M0 0V-11M0 -7l-3 -3M0 -7l3 -3M0 -3.5l-2 -2M0 -3.5l2 -2'/%3E%3C/g%3E%3Cg id='c' stroke='%23f4fbf8' stroke-width='1.3' stroke-linecap='round' fill='none'%3E%3Cuse href='%23a'/%3E%3Cuse href='%23a' transform='rotate%2860%29'/%3E%3Cuse href='%23a' transform='rotate%28120%29'/%3E%3Cuse href='%23a' transform='rotate%28180%29'/%3E%3Cuse href='%23a' transform='rotate%28240%29'/%3E%3Cuse href='%23a' transform='rotate%28300%29'/%3E%3C/g%3E%3C/defs%3E%3Ccircle cx='185' cy='252' r='1.6' fill='url%28%23g%29' opacity='0.90'/%3E%3Ccircle cx='50' cy='201' r='1.5' fill='url%28%23g%29' opacity='0.77'/%3E%3Ccircle cx='39' cy='212' r='2.3' fill='url%28%23g%29' opacity='0.77'/%3E%3Ccircle cx='115' cy='260' r='2.6' fill='url%28%23g%29' opacity='0.41'/%3E%3Ccircle cx='134' cy='287' r='2.3' fill='url%28%23g%29' opacity='0.59'/%3E%3Ccircle cx='79' cy='286' r='1.5' fill='url%28%23g%29' opacity='0.77'/%3E%3Ccircle cx='219' cy='47' r='1.8' fill='url%28%23g%29' opacity='0.52'/%3E%3Ccircle cx='141' cy='110' r='2.5' fill='url%28%23g%29' opacity='0.86'/%3E%3Ccircle cx='82' cy='268' r='1.5' fill='url%28%23g%29' opacity='0.40'/%3E%3Ccircle cx='173' cy='240' r='2.4' fill='url%28%23g%29' opacity='0.90'/%3E%3Ccircle cx='224' cy='80' r='2.3' fill='url%28%23g%29' opacity='0.86'/%3E%3Ccircle cx='24' cy='148' r='1.6' fill='url%28%23g%29' opacity='0.43'/%3E%3Ccircle cx='125' cy='201' r='2.6' fill='url%28%23g%29' opacity='0.42'/%3E%3Ccircle cx='131' cy='299' r='2.3' fill='url%28%23g%29' opacity='0.64'/%3E%3C/svg%3E") 0 0 / 260px 300px repeat; opacity: 0.4; animation-duration: 38s; }
+.nv3-capa.cerca { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='460'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.55' stop-color='%23eef6f3'/%3E%3Cstop offset='1' stop-color='%23eef6f3' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cg id='a'%3E%3Cpath d='M0 0V-11M0 -7l-3 -3M0 -7l3 -3M0 -3.5l-2 -2M0 -3.5l2 -2'/%3E%3C/g%3E%3Cg id='c' stroke='%23f4fbf8' stroke-width='1.3' stroke-linecap='round' fill='none'%3E%3Cuse href='%23a'/%3E%3Cuse href='%23a' transform='rotate%2860%29'/%3E%3Cuse href='%23a' transform='rotate%28120%29'/%3E%3Cuse href='%23a' transform='rotate%28180%29'/%3E%3Cuse href='%23a' transform='rotate%28240%29'/%3E%3Cuse href='%23a' transform='rotate%28300%29'/%3E%3C/g%3E%3C/defs%3E%3Ccircle cx='102' cy='290' r='3.5' fill='url%28%23g%29' opacity='0.70'/%3E%3Ccircle cx='272' cy='180' r='4.6' fill='url%28%23g%29' opacity='0.57'/%3E%3Ccircle cx='197' cy='383' r='3.5' fill='url%28%23g%29' opacity='0.45'/%3E%3Ccircle cx='241' cy='200' r='4.7' fill='url%28%23g%29' opacity='0.49'/%3E%3Ccircle cx='156' cy='27' r='3.9' fill='url%28%23g%29' opacity='0.52'/%3E%3Ccircle cx='188' cy='351' r='3.1' fill='url%28%23g%29' opacity='0.89'/%3E%3Ccircle cx='299' cy='373' r='4.1' fill='url%28%23g%29' opacity='0.67'/%3E%3Ccircle cx='172' cy='182' r='3.4' fill='url%28%23g%29' opacity='0.52'/%3E%3Ccircle cx='123' cy='155' r='4.8' fill='url%28%23g%29' opacity='0.79'/%3E%3Cuse href='%23c' transform='translate%28264 27%29 rotate%2833%29 scale%280.93%29' opacity='.85'/%3E%3Cuse href='%23c' transform='translate%28283 196%29 rotate%2854%29 scale%281.12%29' opacity='.85'/%3E%3Cuse href='%23c' transform='translate%28122 180%29 rotate%2819%29 scale%281.18%29' opacity='.85'/%3E%3C/svg%3E") 0 0 / 420px 460px repeat; opacity: 0.55; animation-duration: 24s; }
+@keyframes nv3Capa { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 100vh, 0); } }
+
+/* ---------- Navidad en todo el sistema ---------- */
+/* Guirnalda de pino y luces arriba de cada página (Inicio la lleva en su saludo). */
+.main.nv-techo { position: relative; padding-top: 74px; }
+.nv-techo-adorno { position: absolute; top: 6px; left: 20px; right: 24px; height: 62px; pointer-events: none; z-index: 2; }
+.nv-techo-adorno .home-garland:not(.ix-nv-pino) { z-index: 1; }
+
+/* Nieve acumulada sobre tarjetas e indicadores de todas las páginas. */
+:root[data-tema="navidad"] .card,
+:root[data-tema="navidad"] .stat,
+:root[data-tema="navidad"] .pn-bar { position: relative; }
+:root[data-tema="navidad"] .card::before,
+:root[data-tema="navidad"] .stat::after,
+:root[data-tema="navidad"] .pn-bar::before {
+  content: ""; position: absolute; top: -7px; left: 10px; right: 10px; height: 18px; z-index: 1; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 22' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.6' stop-color='%23e6f0ee'/%3E%3Cstop offset='1' stop-color='%23a9c2bc'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M6 7 C20 0 40 1 60 3 C90 0 120 2 150 2 C190 0 230 3 270 2 C310 0 350 1 380 3 C392 4 398 6 394 9 C386 13 380 10 370 12 C360 17 352 18 346 13 C336 9 320 12 300 11 C284 11 280 19 270 18 C262 17 262 11 246 11 C228 11 224 14 210 13 C198 12 196 9 180 10 C166 11 162 20 152 19 C144 18 146 11 128 11 C110 11 106 15 92 14 C80 13 80 9 64 10 C50 11 46 17 38 16 C30 15 30 11 20 11 C10 11 2 10 6 7 Z' fill='url(%23g)'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35));
+}
+/* .stat recorta su contenido: la nieve va por dentro, pegada al borde. */
+:root[data-tema="navidad"] .stat::after { top: 0; }
+/* Las tarjetas con encabezado fijo dentro (tablas) no deben tapar la nieve con su scroll. */
+:root[data-tema="navidad"] .card { overflow: visible; }

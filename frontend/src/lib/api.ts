@@ -231,6 +231,8 @@ export interface Lateness {
   shift_end: string | null;
   /** Segundos del turno después de las 19:00 (nocturnidad); 0 si ese día no marcó. */
   night_seconds: number;
+  /** Segundos de llegada tarde de este día cubiertos con compensatorio o vacación. */
+  credited_seconds: number;
 }
 
 /** Hora desde la que el turno cuenta como nocturnidad (hasta que termina). */
@@ -305,6 +307,8 @@ export interface VacationPeriod {
   settled: boolean;
   notes: string | null;
   pending: number;
+  /** Días del período aplicados a llegadas tarde (no se descansaron; 8 h cada uno). */
+  late_days: string[];
 }
 
 /** Vacaciones por antigüedad: 15 días al cumplir cada año desde la fecha de ingreso. */
@@ -339,6 +343,8 @@ export interface CompensatoryStatus {
   paid: Holiday[];
   /** Dados de baja como ajuste de saldo (reinicio): ni se tomaron ni se pagaron. */
   adjusted: Holiday[];
+  /** Aplicados a llegadas tarde: minutos que descuentan y día elegido (cuenta su quincena). */
+  late_applied: { holiday: Holiday; minutes: number; applied_date: string }[];
   balance: number;
 }
 

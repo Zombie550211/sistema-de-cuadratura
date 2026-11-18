@@ -12,6 +12,11 @@ semana. Si el agente no marcó el día que el horario le pone turno pero sí el 
 fin de semana (sin turno, o con día libre), se toma como intercambio: el día que vino toma el
 turno del fin de semana (misma hora de inicio) y el día del horario no queda como falta.
 
+«Aplica para llegadas tarde»: RRHH puede dar un compensatorio (las horas que marcó ese asueto,
+hasta 8 h) o un día de vacación (8 h) para cubrir llegadas tarde. Se elige un día en el calendario
+y esas horas se restan, en orden de fecha, de las llegadas tarde de la quincena de ese día, antes
+de los 15 minutos que se perdonan. Lo que sobra no pasa a otra quincena.
+
 Nocturnidad: lo que el turno trabajado pasa de las 19:00 (NIGHT_START_HOUR) hasta su fin. Los
 turnos de 13:00–21:00 y 17:00–21:00 dan 2 h por día. Solo cuenta si el agente marcó ese día.
 """
@@ -23,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import Employee, LatenessWaiver, Punch, ShiftAssignment, ShiftDayOff
+from app.models import CompensatoryPayment, Employee, LatenessWaiver, Punch, ShiftAssignment, ShiftDayOff, VacationLateCredit
 
 
 @dataclass
@@ -44,10 +49,18 @@ class DayLateness:
     shift_end: datetime | None = None
     # Segundos del turno después de la hora nocturna (0 si no marcó ese día).
     night_seconds: int = 0
+    # Segundos de llegada tarde de este día cubiertos con un compensatorio o un día de vacación.
+    credited_seconds: int = 0
 
 
 def quincena_start(day: date) -> date:
     return day.replace(day=1 if day.day <= 15 else 16)
+
+
+def quincena_end(day: date) -> date:
+    if day.day <= 15:
+        return day.replace(day=15)
+    return (day.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
 
 
 def lateness(
@@ -94,6 +107,22 @@ def lateness(
         waiver_stmt = waiver_stmt.where(LatenessWaiver.employee_id == employee_id)
     waived: set[tuple[int, date]] = set(db.execute(waiver_stmt).tuples())
 
+    # Horas de compensatorio o vacación aplicadas a llegadas tarde, por (empleado, quincena), en segundos.
+    credit: dict[tuple[int, date], int] = {}
+    comp_stmt = select(CompensatoryPayment.employee_id, CompensatoryPayment.applied_date, CompensatoryPayment.minutes).where(
+        CompensatoryPayment.reason == "tardanza", CompensatoryPayment.applied_date.between(start, quincena_end(date_to))
+    )
+    vac_stmt = select(VacationLateCredit.employee_id, VacationLateCredit.work_date, VacationLateCredit.minutes).where(
+        VacationLateCredit.work_date.between(start, quincena_end(date_to))
+    )
+    if employee_id:
+        comp_stmt = comp_stmt.where(CompensatoryPayment.employee_id == employee_id)
+        vac_stmt = vac_stmt.where(VacationLateCredit.employee_id == employee_id)
+    for stmt in (comp_stmt, vac_stmt):
+        for emp_id, day, minutes in db.execute(stmt):
+            key = (emp_id, quincena_start(day))
+            credit[key] = credit.get(key, 0) + (minutes or 0) * 60
+
     # (empleado, día trabajado, inicio y fin del turno, fecha del turno si fue intercambio)
     days: list[tuple[int, date, datetime, datetime, date | None]] = []
     for (emp_id, day), shift in shifts.items():
@@ -115,6 +144,11 @@ def lateness(
         # Si RRHH marcó «no aplicar» esta quincena, la tardanza del día no cuenta (ni suma al acumulado).
         if (emp_id, quincena_start(day)) in waived:
             late_seconds = 0
+        # Lo aplicado a llegadas tarde se gasta en orden de fecha dentro de la quincena.
+        credited = min(credit.get((emp_id, quincena_start(day)), 0), late_seconds)
+        if credited:
+            credit[(emp_id, quincena_start(day))] -= credited
+            late_seconds -= credited
         late = late_seconds // 60
         bucket = (emp_id, quincena_start(day))
         before = used.get(bucket, 0)
@@ -136,6 +170,7 @@ def lateness(
                     swapped_from=swapped,
                     shift_end=end,
                     night_seconds=night,
+                    credited_seconds=credited,
                 )
             )
     return result

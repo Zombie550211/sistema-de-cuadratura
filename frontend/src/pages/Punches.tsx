@@ -827,7 +827,7 @@ function PersonQuincena({
             : !lt
               ? { text: "Sin turno · no cuenta", muted: true }
               : !lt.late_minutes
-                ? { text: "A tiempo", muted: true }
+                ? { text: lt.credited_seconds ? `Cubierto (${fmtHms(lt.credited_seconds)})` : "A tiempo", muted: true }
                 : lt.counted_minutes > 0
                   ? { text: fmtHms(lt.late_seconds), danger: true }
                   : { text: fmtHms(lt.late_seconds), sub: `Dentro de los ${LATE_ALLOWANCE}min (${lt.quincena_minutes}/${LATE_ALLOWANCE})` };
@@ -1153,7 +1153,7 @@ function detailSection(p: PersonRow, id: number, [from, to]: [string, string], l
           ? { text: "—", muted: true }
           : late.late_seconds
             ? { text: fmtHms(late.late_seconds), danger: late.counted_minutes > 0 }
-            : { text: "A tiempo", muted: true };
+            : { text: late.credited_seconds ? `Cubierto (${fmtHms(late.credited_seconds)})` : "A tiempo", muted: true };
       rows.push([fecha, turno, { text: pdfTime(day.checkIn) }, { text: pdfTime(day.checkOut) }, tarde]);
     } else if (off) {
       rows.push([fecha, turno, { text: dayOffLabel(off), danger: isNoShow(off), muted: !isNoShow(off) }, { text: "—", muted: true }, { text: "—", muted: true }]);
@@ -1455,10 +1455,12 @@ function LateCell({ late, off }: { late?: Lateness; off?: ShiftDayOff }) {
   }
   if (!late) return <td className="nowrap"><span className="muted" title="No tiene turno asignado en Horarios este día: no cuenta como llegada tarde">Sin turno · no cuenta</span></td>;
   const turno = `Turno desde las ${fmtTime(late.shift_start)}`;
+  const credit = late.credited_seconds ? <span className="pn-credit">{fmtHms(late.credited_seconds)} cubierto con compensatorio/vacación</span> : null;
   if (!late.late_minutes) {
     return (
       <td className="nowrap" title={turno}>
-        <span className="caption">A tiempo</span>
+        <span className="caption">{late.credited_seconds ? "Cubierto" : "A tiempo"}</span>
+        {credit}
       </td>
     );
   }
@@ -1467,6 +1469,7 @@ function LateCell({ late, off }: { late?: Lateness; off?: ShiftDayOff }) {
     <td className="nowrap" title={`${turno}. Acumulado en la quincena: ${fmtMinutes(late.quincena_minutes)} (se perdonan ${LATE_ALLOWANCE}min).`}>
       <span className={`badge${counted ? " danger" : ""}`}>{fmtHms(late.late_seconds)}</span>
       {!counted && <div className="caption">{`Dentro de los ${LATE_ALLOWANCE}min (${late.quincena_minutes}/${LATE_ALLOWANCE})`}</div>}
+      {credit}
     </td>
   );
 }

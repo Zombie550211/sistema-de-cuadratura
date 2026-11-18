@@ -147,8 +147,13 @@ class CompensatoryPayment(Base):
     employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
     holiday_id: Mapped[int] = mapped_column(Integer)
     earned_date: Mapped[date] = mapped_column(Date)
-    # pagado = se pagó en dinero («Pagado»); ajuste = RRHH ajustó el saldo (p. ej. reinicio a +1).
+    # pagado = se pagó en dinero («Pagado»); ajuste = RRHH ajustó el saldo (p. ej. reinicio a +1);
+    # tardanza = «Aplica para llegadas tarde»: sus horas se restan de las llegadas tarde.
     reason: Mapped[str] = mapped_column(String(16), default="pagado", server_default="pagado")
+    # Solo «tardanza»: minutos que descuenta (las horas que marcó ese día, hasta 8 h; 8 h si no hay
+    # marcas) y el día elegido en el calendario: se descuenta de las llegadas tarde de su quincena.
+    minutes: Mapped[int | None] = mapped_column(Integer)
+    applied_date: Mapped[date | None] = mapped_column(Date)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -181,6 +186,23 @@ class VacationPeriod(TimestampMixin, Base):
     worked_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     settled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     notes: Mapped[str | None] = mapped_column(Text)
+
+
+class VacationLateCredit(Base):
+    """Día de vacación que RRHH aplicó a llegadas tarde («Aplica para llegadas tarde»): el empleado
+    no descansa ese día, el día deja de estar pendiente en su período y sus 8 h se restan de las
+    llegadas tarde de la quincena de work_date."""
+
+    __tablename__ = "vacation_late_credits"
+    __table_args__ = (UniqueConstraint("employee_id", "work_date", name="uq_vacation_late_credits_employee_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    work_date: Mapped[date] = mapped_column(Date)
+    minutes: Mapped[int] = mapped_column(Integer, default=480, server_default="480")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class CrmOutbox(Base):

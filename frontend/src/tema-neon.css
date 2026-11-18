@@ -1,0 +1,194 @@
+/* ---------- Tema oscuro neón para todo el sistema ----------
+   El mismo lenguaje del Inicio (inicio.css): verde pino casi negro, tarjetas de vidrio con borde
+   verde tenue y un solo neón (#2ee6a0) para lo activo. Se carga después de styles.css y navidad.css:
+   redefine los tokens y corrige los pocos colores fijos que asumían fondo claro.
+   Lo que se exporta (PDF, imagen, constancia) usa sus propios colores y no cambia. */
+:root,
+:root[data-tema="navidad"] {
+  --bg: #04100c;
+  --surface: #0d1f19;
+  --surface-2: #163029;
+  --line: #1a3a30;
+  --line-strong: #2a5244;
+  --text: #e9f5ef;
+  --muted: #9fb8ad;
+  --muted-2: #7f9a8f;
+  --accent: #2ee6a0;
+  --accent-bright: #4ff0b2;
+  --accent-deep: #19b97f;
+  --accent-soft: #0f3528;
+  --on-accent: #03140d;
+  --violet: #f0a03c;
+  --purple: #f0a03c;
+  --pink: #ff7ab8;
+  --warn: #f6b34f;
+  --warn-soft: #2f2410;
+  --danger: #ff6b70;
+  --ok: #34d399;
+  --ok-soft: #0f3326;
+  --info: #7fa8ff;
+  --info-soft: #14244a;
+  --danger-soft: #3a1418;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow-glow: 0 0 14px rgba(46, 230, 160, 0.45);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --shadow-hover: 0 14px 40px rgba(46, 230, 160, 0.16);
+
+  --r: 14px;
+  --r-lg: 16px;
+  --font-ui: "Manrope Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Manrope Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
+
+  color-scheme: dark;
+}
+
+/* Fondo de toda el área de trabajo: dos luces verdes y ondas finas, fijo al hacer scroll. */
+body { background: #04100c; }
+.main {
+  min-height: 100vh;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 400' fill='none' stroke='%232ee6a0' stroke-opacity='.10'%3E%3Cpath d='M0 300C300 120 520 380 820 200S1100 40 1200 80'/%3E%3Cpath d='M0 330C320 150 540 400 840 230S1110 70 1200 110'/%3E%3Cpath d='M0 360C340 180 560 420 860 260S1120 100 1200 140'/%3E%3C/svg%3E") right -120px top -90px / 1100px auto no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 600' fill='none' stroke='%232ee6a0' stroke-opacity='.09'%3E%3Cpath d='M-20 600C60 420 200 380 300 300S420 120 380 0'/%3E%3Cpath d='M10 600C90 430 230 400 330 320S450 140 410 0'/%3E%3Cpath d='M40 600C120 440 260 420 360 340S480 160 440 0'/%3E%3C/svg%3E") left -60px bottom -40px / 520px auto no-repeat,
+    radial-gradient(900px 500px at 70% -10%, rgba(16, 120, 84, 0.35), transparent 70%),
+    radial-gradient(700px 600px at -5% 100%, rgba(10, 90, 64, 0.3), transparent 70%),
+    #04100c;
+  background-attachment: fixed;
+}
+h1 { font-weight: 750; letter-spacing: -0.03em; }
+h2, h3 { font-weight: 700; }
+::selection { background: rgba(46, 230, 160, 0.3); }
+* { scrollbar-color: #2a5244 transparent; }
+
+/* ---------- Barra lateral (como en el diseño): verde casi negro y el activo en neón ---------- */
+:root .sb-panel,
+:root[data-tema="navidad"] .sb-panel {
+  --sb-text: #e9f5ef; --sb-muted: rgba(233, 245, 239, 0.62); --sb-line: rgba(46, 230, 160, 0.12);
+  --sb-hover: rgba(46, 230, 160, 0.07); --sb-active: var(--accent); --sb-orange: #03140d;
+  background: linear-gradient(180deg, #0c231b 0%, #07170f 60%, #04100b 100%);
+  border: 1px solid rgba(46, 230, 160, 0.14);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.sb-link.active { color: #03140d; font-weight: 700; box-shadow: 0 0 18px rgba(46, 230, 160, 0.35); }
+.sb-link.active > svg:first-child { color: #03140d; }
+.sb-link.active:hover { background: var(--accent); color: #03140d; }
+.sb-sub a.active { color: var(--accent); background: rgba(46, 230, 160, 0.08); }
+:root .sb-avatar, :root[data-tema="navidad"] .sb-avatar { background: radial-gradient(circle at 40% 35%, #18402f, #0a2018); color: var(--accent); box-shadow: 0 0 0 1.5px rgba(46, 230, 160, 0.55); }
+:root .sb-toggle, :root[data-tema="navidad"] .sb-toggle { background: #0c231b; border-color: rgba(46, 230, 160, 0.3); }
+:root .sb-toggle:hover, :root[data-tema="navidad"] .sb-toggle:hover { background: #133428; }
+:root .sb-menu, :root[data-tema="navidad"] .sb-menu,
+.sb-fly { background: rgba(10, 28, 22, 0.98); border-color: rgba(46, 230, 160, 0.18); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55); color: var(--text); }
+.sb-fly-title { color: var(--muted); }
+.sb-fly a { color: var(--text); }
+.sb-fly a:hover { background: rgba(46, 230, 160, 0.08); color: #fff; }
+.sb-fly a.active { background: var(--accent); color: #03140d; font-weight: 700; }
+.sb-scrim { background: rgba(0, 0, 0, 0.45); }
+
+/* ---------- Superficies ---------- */
+.card, .stat, .pn-bar {
+  background: rgba(11, 29, 23, 0.82); border: 1px solid rgba(46, 230, 160, 0.13); border-radius: var(--r-lg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.stat { background: linear-gradient(160deg, rgba(18, 52, 40, 0.85), rgba(10, 27, 22, 0.85)); }
+.stat:hover { box-shadow: 0 0 24px rgba(46, 230, 160, 0.12); }
+.stat .label { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; }
+.stat .value { font-weight: 750; }
+.stat .bar { width: 3px; box-shadow: var(--shadow-glow); }
+.page-head p { color: var(--muted); }
+.live-clock { background: rgba(255, 255, 255, 0.03); }
+
+/* ---------- Botones y campos ---------- */
+.btn { border-radius: 999px; font-weight: 700; }
+.btn:not(.ghost):not(.danger):hover:not(:disabled) { box-shadow: var(--shadow-glow); filter: none; }
+.btn.ghost { background: rgba(255, 255, 255, 0.03); border-color: rgba(255, 255, 255, 0.14); }
+.btn.ghost:hover:not(:disabled) { border-color: rgba(46, 230, 160, 0.5); background: rgba(46, 230, 160, 0.07); }
+.btn.danger.solid { color: #1a0507; }
+.btn.danger.solid:hover:not(:disabled) { background: #ff8a8e; }
+.icon-btn:hover { background: rgba(255, 255, 255, 0.06); }
+.input, select.input, textarea.input { background: rgba(4, 16, 12, 0.7); border-color: var(--line-strong); color: var(--text); border-radius: 10px; }
+.input:focus { border-color: rgba(46, 230, 160, 0.7); box-shadow: 0 0 0 3px rgba(46, 230, 160, 0.14); }
+select.input option { background: #0d1f19; color: var(--text); }
+input[type="date"], input[type="time"], input[type="month"] { color-scheme: dark; }
+.modal .input { background: rgba(4, 16, 12, 0.7); }
+.modal .input:focus { box-shadow: 0 0 0 3px rgba(46, 230, 160, 0.14); }
+
+/* ---------- Avisos, insignias y tablas ---------- */
+.alert { background: var(--danger-soft); }
+.alert.info { background: var(--accent-soft); border-color: var(--accent-deep); color: var(--accent-bright); }
+.alert.warn { background: var(--warn-soft); border-color: #8a6420; color: var(--warn); }
+.badge { background: rgba(255, 255, 255, 0.04); border-color: var(--line-strong); }
+.badge.accent { background: var(--accent-soft); border-color: rgba(46, 230, 160, 0.4); color: var(--accent-bright); }
+.badge.warn { background: var(--warn-soft); border-color: #8a6420; color: var(--warn); }
+.table th { color: var(--muted); }
+.table tbody tr:hover, .table tbody tr:hover .row-actions { background: rgba(46, 230, 160, 0.05); }
+.table .team-row td, .gads-group td, .week > .team-head { background: rgba(255, 255, 255, 0.025); }
+.emp-table thead th, .pn-table thead th, .sch-sticky-head, .table .row-actions { background: #0d1f19; }
+.sch-sticky, .page-sticky { background: linear-gradient(#04100c 85%, rgba(4, 16, 12, 0)); }
+.section-banner { background: var(--surface-2); }
+.modal-backdrop { background: rgba(0, 0, 0, 0.6); }
+.modal { background: #0d1f19; border-color: rgba(46, 230, 160, 0.16); }
+.modal-head, .modal-foot { background: #0d1f19; }
+.modal-danger { background: var(--danger-soft); border-color: #6b2228; }
+.row-menu, .cut-menu { background: #0d1f19; border-color: rgba(46, 230, 160, 0.16); }
+.tabs button.active { color: var(--accent); }
+
+/* Colores fijos pensados para fondo claro: los pasamos a sus pares oscuros. */
+.day-toggle.on, .sch-day-today, .seg-tag, .rc-day.start, .rc-day.end { background: var(--accent); border-color: var(--accent); color: #03140d; }
+.rc-day.in { background: var(--accent-soft); }
+.emp-selbar { background: #12382b; border: 1px solid rgba(46, 230, 160, 0.3); }
+.cp-holiday.on, .sch-restore-opt.on, .picker-btn.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sch-restore-opt input, .gads-conc input { accent-color: var(--accent); }
+.cut-item.on .cut-radio { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 3px #0d1f19; }
+.sch-day:hover { background: rgba(255, 255, 255, 0.04); }
+.sch-day.on, .seg button.on, .seg .seg-link.on { background: rgba(46, 230, 160, 0.12); color: var(--text); box-shadow: inset 0 0 0 1px rgba(46, 230, 160, 0.35); }
+.sch-day-meter i, .sch-hist-col div, .emp-docs-bar i.on, .lv-next-bar i, .pn-days-bar i { background: #5b8def; }
+.sch-bar-break { background: repeating-linear-gradient(135deg, transparent 0 3px, rgba(4, 16, 12, 0.85) 3px 5px); }
+.sch-note-warn, .sch-mark.warn, .emp-warn, .emp-warn-text, .pn-warn, .pn-unlinked, .sch-hist-col.thin span { color: var(--warn); }
+.sch-chip, .pn-avatar.none { background: var(--warn-soft); color: var(--warn); }
+.sch-pop-note { background: var(--warn-soft); color: var(--warn); }
+.sch-pop-chip.restore { border-color: var(--accent-deep); color: var(--accent); }
+.pn-avatar { background: #163029; color: var(--text); }
+.picker-tag { background: var(--ok-soft); border-color: #1f6b4b; color: var(--ok); }
+.picker-tag.on { background: var(--ok); border-color: var(--ok); color: #03140d; }
+.emp-docs.full .emp-docs-bar i, .emp-status::before, .cp-holiday-bar i, .cp-cell.earned { background: var(--ok); border-color: var(--ok); }
+.cp-cell.earned { color: #03140d; }
+.cp-holiday-meta b, .gads-conc.on { color: var(--ok); }
+.cp-holiday-bar { background: #4a1c22; }
+.cp-cell.lost { background: var(--danger-soft); border-color: #7a2a32; }
+.cp-table .cp-hcol.on { background: rgba(46, 230, 160, 0.06); }
+.cp-table thead .cp-hcol.on { background: rgba(46, 230, 160, 0.12); }
+.lv-range { background: var(--info-soft); border-color: #33508f; color: #b8ccff; }
+.lv-range small { color: #93b0f0; }
+.lv-range.now { background: var(--ok-soft); border-color: #1f6b4b; color: var(--ok); }
+.lv-range-x:hover { background: rgba(255, 255, 255, 0.08); }
+.lv-status.warn, .lv-pill.warn { background: var(--warn-soft); border-color: #8a6420; color: var(--warn); }
+.lv-status.ok { background: var(--ok-soft); border-color: #1f6b4b; color: var(--ok); }
+.badge.gads-alexis { color: #7fd3f0; border-color: #1f5a70; background: #0d2a35; }
+.badge.gads-alexis2 { color: #8fd8ee; border-color: #22607a; background: #0e2b38; }
+.badge.gads-garay_lineas { color: var(--warn); border-color: #8a6420; background: var(--warn-soft); }
+.badge.gads-tito { color: var(--ok); border-color: #1f6b4b; background: var(--ok-soft); }
+.badge.gads-tito_lineas { color: #a9c7d6; border-color: #34525f; background: #12232b; }
+.he-col.on .he-bar { background: #7fa8ff; }
+.dropzone { background: rgba(11, 29, 23, 0.6); }
+
+/* La constancia salarial es una hoja para imprimir: sigue en papel blanco. */
+.cert-page { color-scheme: light; }
+.cert-stage { background: #04100c; }
+
+/* «Aplica para llegadas tarde»: calendario para elegir el día (components/AplicaTardanza.tsx). */
+.at-cal { display: flex; flex-direction: column; gap: 10px; }
+.month-cal-day { background: rgba(255, 255, 255, 0.02); }
+.month-cal-day.on { background: var(--accent); border-color: var(--accent); color: #03140d; font-weight: 800; box-shadow: var(--shadow-glow); }
+.month-cal-day.today:not(.on) { border-color: rgba(46, 230, 160, 0.55); }
+.month-cal-day.at-q { background: rgba(46, 230, 160, 0.08); border-color: rgba(46, 230, 160, 0.25); }
+.month-cal-day.taken { opacity: 0.45; text-decoration: line-through; }
+.at-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.at-note b { color: var(--text); }
+.cp-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.lv-late { display: flex; flex-wrap: wrap; gap: 4px; }
+.pn-credit { display: block; font-size: 11px; color: var(--ok); }
+/* Con el botón de llegadas tarde, las acciones pasan a otra línea si no caben. */
+.modal .table td .chips { flex-wrap: wrap; max-width: 330px; margin-left: auto; }
+.cp-list li { flex-wrap: wrap; }
+.cp-list-main { min-width: 180px; }
+.cp-actions { margin-left: auto; }
