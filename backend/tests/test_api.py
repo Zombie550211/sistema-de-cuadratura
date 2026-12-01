@@ -332,3 +332,24 @@ def test_import_ignores_broken_name_cells(login):
     assert r.status_code == 201, r.text
     assert client.get("/api/attendance/punches",
                       params={"date_from": "2026-10-14", "date_to": "2026-10-14", "employee_id": emp["id"]}).json()["total"] == 2
+
+
+def test_recalc_with_no_fingerprints_loaded(login, db):
+    """Como en producción recién desplegada: marcas enlazadas y ninguna huella asignada todavía.
+    Al recalcular, todas quedan sin dueño a la vez; el UPDATE no debe fallar por el tipo del CASE
+    (daba 500 al guardar un empleado: "employee_id is integer but expression is text")."""
+    from sqlalchemy import delete, func, select
+
+    from app.models import HuellaAsignacion, Punch
+    from app.services.huellas import asignar_marcas
+
+    client = login("rrhh")
+    _employee(client, badge_number="83")
+    _upload(client)
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(Punch).where(Punch.employee_id.is_not(None))) == 4
+    db.execute(delete(HuellaAsignacion))
+    assert asignar_marcas(db) == 4
+    db.flush()
+    assert db.scalar(select(func.count()).select_from(Punch).where(Punch.employee_id.is_not(None))) == 0
+    db.rollback()

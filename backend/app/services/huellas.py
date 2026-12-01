@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import case, select, update
+from sqlalchemy import Integer, case, cast, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -158,7 +158,9 @@ def asignar_marcas(db: Session, skip: set[tuple[int, str]] | None = None) -> int
     ids = list(cambios)
     for i in range(0, len(ids), 2000):
         lote = ids[i:i + 2000]
+        # cast a entero: si en el lote todas las marcas quedan sin dueño (NULL), PostgreSQL toma
+        # el CASE como texto y rechaza el UPDATE ("employee_id is integer but expression is text").
         db.execute(update(Punch).where(Punch.id.in_(lote)).values(
-            employee_id=case({pid: cambios[pid] for pid in lote}, value=Punch.id)
+            employee_id=cast(case({pid: cambios[pid] for pid in lote}, value=Punch.id), Integer)
         ))
     return len(cambios)
