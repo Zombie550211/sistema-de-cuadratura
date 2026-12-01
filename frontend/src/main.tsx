@@ -19,6 +19,7 @@ import { AREAS, type Role } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { Dashboard } from "./pages/Dashboard";
 import { EmployeeProfile, EmployeeProfilePage } from "./pages/EmployeeProfile";
+import { RecordLaboralPage } from "./pages/RecordLaboral";
 import { GoogleAdsReceipts } from "./pages/GoogleAdsReceipts";
 import { Employees } from "./pages/Employees";
 import { Integrations } from "./pages/Integrations";
@@ -105,6 +106,7 @@ function App() {
         ))}
         <Route path="empleados-pasivos" element={<Guard roles={STAFF}><PassiveEmployees /></Guard>} />
         <Route path="empleados/:id" element={<Guard roles={STAFF}><EmployeeProfilePage /></Guard>} />
+        <Route path="empleados/:id/record" element={<Guard roles={STAFF}><RecordLaboralPage /></Guard>} />
         <Route path="recibos-google" element={<Guard roles={STAFF}><GoogleAdsReceipts /></Guard>} />
         <Route path="integraciones" element={<Guard roles={["admin", "rrhh"]}><Integrations /></Guard>} />
         <Route path="usuarios" element={<Guard roles={["admin"]}><Users /></Guard>} />

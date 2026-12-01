@@ -119,6 +119,11 @@ export interface EmployeeInput {
   locker: string | null;
   /** Número de huella en cada reloj, p.ej. { LA17: "26", "LA24 comedor": "89" }. */
   fingerprints: Record<string, string>;
+  /** Huella asignada: la ÚNICA que cuenta. Solo las marcas del reloj de `huella_local` con este
+   *  número son del empleado; si está inactivo, queda pasiva (no cuenta). */
+  huella: string | null;
+  /** Local del reloj de la huella asignada (p. ej. "LA17"). */
+  huella_local: string | null;
   emergency_contact: string | null;
   termination_note: string | null;
   has_cv: boolean;
@@ -229,7 +234,7 @@ export interface Lateness {
   /** Intercambio de fin de semana: fecha del turno que trabajó este día (vino sábado en vez de domingo o al revés). */
   swapped_from: string | null;
   shift_end: string | null;
-  /** Segundos del turno después de las 19:00 (nocturnidad); 0 si ese día no marcó. */
+  /** Nocturnidad: segundos trabajados (entre entrada y salida marcadas) desde las 19:00 hasta el fin del turno; 0 sin salida. */
   night_seconds: number;
   /** Segundos de llegada tarde de este día cubiertos con compensatorio o vacación. */
   credited_seconds: number;
@@ -345,7 +350,24 @@ export interface CompensatoryStatus {
   adjusted: Holiday[];
   /** Aplicados a llegadas tarde: minutos que descuentan y día elegido (cuenta su quincena). */
   late_applied: { holiday: Holiday; minutes: number; applied_date: string }[];
+  /** Disponibles de los que ya se tomó medio día: les quedan 4 h. */
+  half_used: Holiday[];
+  /** Compensatorios de 4 h (medio día) tomados. */
+  half_days: CompensatoryHalfDay[];
+  /** Puede quedar en media jornada (p. ej. 1.5). */
   balance: number;
+}
+
+/** Compensatorio de 4 h: medio día de un asueto. «entrada» = no trabaja las primeras 4 h del
+ *  turno; «salida» = se va 4 h antes. El turno de ese día no se quita. */
+export interface CompensatoryHalfDay {
+  id: number;
+  employee_id: number;
+  holiday_id: number;
+  earned_date: string;
+  work_date: string;
+  part: "entrada" | "salida";
+  notes: string | null;
 }
 
 export interface WorkDay {

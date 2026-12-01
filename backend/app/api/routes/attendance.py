@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, HR, Staff
@@ -469,7 +469,7 @@ def dashboard_summary(db: DB, _: Staff):
     return DashboardSummary(
         employees_active=db.scalar(select(func.count()).select_from(Employee).where(active)),
         employees_without_badge=db.scalar(
-            select(func.count()).select_from(Employee).where(active, Employee.badge_number.is_(None))
+            select(func.count()).select_from(Employee).where(active, or_(Employee.huella.is_(None), Employee.huella_local.is_(None)))
         ),
         unmapped_badges=db.scalar(
             select(func.count(func.distinct(Punch.badge))).where(ACTIVE, Punch.employee_id.is_(None))

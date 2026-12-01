@@ -32,7 +32,10 @@ def _agent(crm_id="A-100", badge="83", **extra):
 
 def _hire(client, code="E-083", badge="83", first="Carlos", last="Pérez"):
     """Registra al empleado en la planilla: el CRM solo manda horarios de quien ya está en Empleados."""
-    r = client.post("/api/employees", json={"code": code, "first_name": first, "last_name": last, "badge_number": badge})
+    data = {"code": code, "first_name": first, "last_name": last, "badge_number": badge}
+    if badge:  # su huella asignada es ese número en LA17, el reloj de las pruebas
+        data |= {"huella": badge, "huella_local": "LA17"}
+    r = client.post("/api/employees", json=data)
     assert r.status_code == 201, r.text
     return r.json()
 

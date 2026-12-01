@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Modal } from "../components/Modal";
-import { api, AREAS, DOCS, type Area, type Department, type Employee, type EmployeeInput } from "../lib/api";
+import { api, AREAS, DOCS, type Area, type Department, type Employee, type EmployeeInput, type Locales } from "../lib/api";
 
 const EMPTY: EmployeeInput = {
   code: "",
@@ -31,6 +31,8 @@ const EMPTY: EmployeeInput = {
   bank_account: null,
   locker: null,
   fingerprints: {},
+  huella: null,
+  huella_local: null,
   emergency_contact: null,
   termination_note: null,
   has_cv: false,
@@ -57,6 +59,15 @@ export function EmployeeForm({ employee, initial, departments, readOnly, onClose
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Locales con reloj (LA17, LA18, LB8…): de ahí sale la lista del campo «Local».
+  const [locales, setLocales] = useState<string[]>([]);
+  useEffect(() => {
+    api.get<Locales>("/attendance/locales").then(
+      (l) => setLocales([...new Set(l.devices.map((d) => d.fingerprint_key).filter((k): k is string => !!k))].sort()),
+      () => setLocales([]),
+    );
+  }, []);
+  const localesConActual = form.huella_local && !locales.includes(form.huella_local) ? [...locales, form.huella_local] : locales;
 
   const set = <K extends keyof EmployeeInput>(key: K, value: EmployeeInput[K]) => setForm((f) => ({ ...f, [key]: value }));
   const text = (key: keyof EmployeeInput) => ({
@@ -118,6 +129,32 @@ export function EmployeeForm({ employee, initial, departments, readOnly, onClose
               pattern="[A-Za-z]{2}\d{4}(-\d+)?"
               title="Dos letras y día y mes de nacimiento, p.ej. KR1907"
             />
+          </label>
+          <label className="field">
+            <span>Huella</span>
+            <input
+              {...text("huella")}
+              inputMode="numeric"
+              pattern="\d{1,32}"
+              title="Número de la huella en el reloj del local"
+              placeholder="Ej. 26"
+            />
+          </label>
+          <label className="field">
+            <span>Local</span>
+            <select className="input" value={form.huella_local ?? ""} disabled={readOnly} onChange={(e) => set("huella_local", e.target.value || null)}>
+              <option value="">Sin local</option>
+              {localesConActual.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <small className="caption">
+              {form.status === "inactivo"
+                ? "Huella pasiva: no cuenta mientras el empleado esté inactivo."
+                : "Solo cuentan las marcas de esta huella en el reloj de este local."}
+            </small>
           </label>
           <label className="field">
             <span>ID en el reloj de marcación</span>

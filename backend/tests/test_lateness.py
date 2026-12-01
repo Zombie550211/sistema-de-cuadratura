@@ -38,27 +38,42 @@ def test_lateness_accumulates_per_quincena(login):
 
 
 def test_night_hours_from_seven_pm(login):
-    """Nocturnidad: lo que el turno pasa de las 19:00; solo los días que marcó."""
+    """Nocturnidad: va con las marcas. Lo trabajado entre entrada y salida desde las 19:00 hasta
+    el fin del turno; sin salida, o si salió antes de las 19:00, no hay."""
     client = login("rrhh")
-    emp = _employee(client, badge_number="84")
-    _shift(client, emp["id"], "2026-09-14", "13:00", "21:00")  # 2 h
-    _shift(client, emp["id"], "2026-09-15", "17:00", "21:00")  # 2 h
-    _shift(client, emp["id"], "2026-09-16", "10:00", "19:00")  # termina a las 7: 0
-    _shift(client, emp["id"], "2026-09-17", "13:00", "21:00")  # no marcó: 0
+    emp = _employee(client, badge_number="84", huella="84", huella_local="LA17")
+    days = [f"2026-09-{d}" for d in range(14, 22)]
+    _shift(client, emp["id"], days[0], "13:00", "21:00")  # entrada y salida: 2 h
+    _shift(client, emp["id"], days[1], "17:00", "21:00")  # 2 h
+    _shift(client, emp["id"], days[2], "10:00", "19:00")  # termina a las 7: 0
+    _shift(client, emp["id"], days[3], "13:00", "21:00")  # no marcó: 0
+    _shift(client, emp["id"], days[4], "13:00", "21:00")  # cambió de horario, salió a las 5: 0
+    _shift(client, emp["id"], days[5], "13:00", "21:00")  # salió a las 8: 1 h
+    _shift(client, emp["id"], days[6], "13:00", "21:00")  # solo entrada, sin salida: 0
+    _shift(client, emp["id"], days[7], "13:00", "21:00")  # se quedó hasta las 10: tope fin del turno, 2 h
     attlog = (
-        b"84\t2026-09-14 13:05:00\t1\t4\t1\t0\n"
-        b"84\t2026-09-15 16:58:00\t1\t4\t1\t0\n"
-        b"84\t2026-09-16 10:00:00\t1\t4\t1\t0\n"
+        b"84\t2026-09-14 13:05:00\t1\t4\t1\t0\n84\t2026-09-14 21:02:00\t1\t4\t1\t0\n"
+        b"84\t2026-09-15 16:58:00\t1\t4\t1\t0\n84\t2026-09-15 21:00:00\t1\t4\t1\t0\n"
+        b"84\t2026-09-16 10:00:00\t1\t4\t1\t0\n84\t2026-09-16 19:00:00\t1\t4\t1\t0\n"
+        b"84\t2026-09-18 08:00:00\t1\t4\t1\t0\n84\t2026-09-18 17:00:00\t1\t4\t1\t0\n"
+        b"84\t2026-09-19 13:00:00\t1\t4\t1\t0\n84\t2026-09-19 20:00:00\t1\t4\t1\t0\n"
+        b"84\t2026-09-20 13:00:00\t1\t4\t1\t0\n"
+        b"84\t2026-09-21 13:00:00\t1\t4\t1\t0\n84\t2026-09-21 22:00:00\t1\t4\t1\t0\n"
     )
-    r = client.post("/api/attendance/imports", files={"file": ("BINH221860214_attlog.dat", attlog, "text/plain")})
+    r = client.post("/api/attendance/imports", data={"local": "LA17"},
+                    files={"file": ("BINH221860214_attlog.dat", attlog, "text/plain")})
     assert r.status_code == 201, r.text
 
-    rows = client.get("/api/attendance/lateness", params={"date_from": "2026-09-14", "date_to": "2026-09-17", "employee_id": emp["id"]}).json()
+    rows = client.get("/api/attendance/lateness", params={"date_from": days[0], "date_to": days[-1], "employee_id": emp["id"]}).json()
     assert {r["date"]: r["night_seconds"] for r in rows} == {
         "2026-09-14": 7200,
         "2026-09-15": 7200,
         "2026-09-16": 0,
         "2026-09-17": 0,
+        "2026-09-18": 0,
+        "2026-09-19": 3600,
+        "2026-09-20": 0,
+        "2026-09-21": 7200,
     }
 
 
@@ -147,3 +162,52 @@ def test_compensatory_applied_to_lateness(login):
 
     row = client.get("/api/attendance/lateness", params={"date_from": "2026-11-03", "date_to": "2026-11-03", "employee_id": emp["id"]}).json()[0]
     assert row["late_minutes"] == 0 and row["credited_seconds"] == 3600
+
+
+def test_compensatory_half_days(login):
+    """Compensatorio de 4 h: un asueto se toma completo o en dos mitades. Cada mitad baja 0.5 el
+    saldo; con una mitad tomada sigue disponible (4 h). La de «entrada» corre la llegada tarde 4 h."""
+    client = login("rrhh")
+    emp = _employee(client, badge_number="88", hire_date="2024-01-10", huella="88", huella_local="LA17")
+    for note in ("Ajuste A", "Ajuste B"):
+        r = client.post("/api/schedules/manual-compensatories", json={"employee_id": emp["id"], "earned_date": "2026-11-02", "note": note})
+        assert r.status_code in (200, 201), r.text
+
+    def status():
+        return next(s for s in client.get("/api/schedules/compensatory").json() if s["employee_id"] == emp["id"])
+
+    s = status()
+    assert s["balance"] == 2 and len(s["available"]) == 2
+    first = s["available"][0]
+
+    # Primeras 4 h del 10/11: entra a las 12:00 en un turno 8–17 y no queda tarde.
+    _shift(client, emp["id"], "2026-11-10")
+    r = client.post("/api/schedules/compensatory-half-days", json={
+        "employee_id": emp["id"], "holiday_id": first["id"], "work_date": "2026-11-10", "part": "entrada"})
+    assert r.status_code == 201, r.text
+    s = status()
+    assert s["balance"] == 1.5 and s["taken"] == 0.5
+    assert [h["id"] for h in s["half_used"]] == [first["id"]] and len(s["available"]) == 2
+    # El mismo día no admite otro medio día, y una mitad no se puede pagar.
+    assert client.post("/api/schedules/compensatory-half-days", json={
+        "employee_id": emp["id"], "holiday_id": first["id"], "work_date": "2026-11-10"}).status_code == 409
+    assert client.post("/api/schedules/compensatory-payments", json={"employee_id": emp["id"], "holiday_id": first["id"]}).status_code == 409
+
+    attlog = b"88\t2026-11-10 12:05:00\t1\t4\t1\t0\n88\t2026-11-10 17:00:00\t1\t4\t1\t0\n"
+    assert client.post("/api/attendance/imports", data={"local": "LA17"},
+                       files={"file": ("BINH221860214_attlog.dat", attlog, "text/plain")}).status_code == 201
+    row = client.get("/api/attendance/lateness", params={"date_from": "2026-11-10", "date_to": "2026-11-10", "employee_id": emp["id"]}).json()[0]
+    assert row["late_minutes"] == 5
+
+    # Las otras 4 h del mismo asueto, otro día (últimas 4 h): el asueto queda usado completo.
+    r = client.post("/api/schedules/compensatory-half-days", json={
+        "employee_id": emp["id"], "holiday_id": first["id"], "work_date": "2026-11-12", "part": "salida"})
+    assert r.status_code == 201, r.text
+    s = status()
+    assert s["balance"] == 1 and s["taken"] == 1 and s["half_used"] == []
+    assert [h["id"] for h in s["available"]] != [first["id"]] and len(s["available"]) == 1
+    assert len(s["half_days"]) == 2
+
+    # Deshacer una mitad: vuelven las 4 h.
+    assert client.delete(f"/api/schedules/compensatory-half-days/{r.json()['id']}").status_code == 204
+    assert status()["balance"] == 1.5

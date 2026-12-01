@@ -17,8 +17,9 @@ hasta 8 h) o un día de vacación (8 h) para cubrir llegadas tarde. Se elige un 
 y esas horas se restan, en orden de fecha, de las llegadas tarde de la quincena de ese día, antes
 de los 15 minutos que se perdonan. Lo que sobra no pasa a otra quincena.
 
-Nocturnidad: lo que el turno trabajado pasa de las 19:00 (NIGHT_START_HOUR) hasta su fin. Los
-turnos de 13:00–21:00 y 17:00–21:00 dan 2 h por día. Solo cuenta si el agente marcó ese día.
+Nocturnidad: va con las marcas. Es lo trabajado (entre la entrada y la salida marcadas) desde las
+19:00 (NIGHT_START_HOUR) hasta el fin del turno. Un turno 13:00–21:00 con entrada y salida da 2 h;
+si salió a las 17:00 (cambio de horario, se fue antes…) da 0; sin marca de salida, 0.
 """
 
 from dataclasses import dataclass
@@ -28,7 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import CompensatoryPayment, Employee, LatenessWaiver, Punch, ShiftAssignment, ShiftDayOff, VacationLateCredit
+from app.models import HALF_DAY_MINUTES, CompensatoryHalfDay, CompensatoryPayment, Employee, LatenessWaiver, Punch, ShiftAssignment, ShiftDayOff, VacationLateCredit
 
 
 @dataclass
@@ -63,6 +64,28 @@ def quincena_end(day: date) -> date:
     return (day.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
 
 
+# Hasta cuánto después del fin del turno se busca la salida (por si salió tarde o el turno cruza
+# la medianoche): una marca más lejana ya es de otro turno.
+EXIT_WINDOW = timedelta(hours=6)
+
+
+def night_seconds(begin: datetime, end: datetime, check_in: datetime | None, punches, day: date,
+                  night_hour: int, tz) -> int:
+    """Nocturnidad de un día, según las marcas: el tiempo entre la entrada y la salida (última
+    marca del turno) que cae desde las `night_hour` hasta el fin del turno. Sin salida marcada no
+    hay nocturnidad: si salió antes de las 19:00 (le cambiaron el horario, se fue temprano…) da 0,
+    y si salió antes del fin del turno solo cuenta hasta su salida. Lo que se quede después del
+    fin del turno no es nocturnidad (es tiempo extra)."""
+    if check_in is None:
+        return 0
+    salida = max((p for p in punches if check_in < p <= end + EXIT_WINDOW), default=None)
+    if salida is None:
+        return 0
+    desde = max(begin, check_in, datetime.combine(day, time(night_hour), tz))
+    hasta = min(end, salida)
+    return max(int((hasta - desde).total_seconds()), 0)
+
+
 def lateness(
     db: Session, date_from: date, date_to: date, area: str | None = None, employee_id: int | None = None
 ) -> list[DayLateness]:
@@ -92,11 +115,20 @@ def lateness(
         punch_stmt = punch_stmt.where(Punch.employee_id == employee_id)
 
     first_punch: dict[tuple[int, date], datetime] = {}
+    punches_of: dict[int, list[datetime]] = {}
     for emp_id, at in db.execute(punch_stmt):
+        punches_of.setdefault(emp_id, []).append(at)
         key = (emp_id, at.astimezone(tz).date())
         if key not in first_punch or at < first_punch[key]:
             first_punch[key] = at
     off_kind = {(emp_id, day): kind for emp_id, day, kind in db.execute(off_stmt)}
+    # Compensatorio de 4 h de «entrada»: ese día entra 4 h después, la llegada tarde se mide desde ahí.
+    half_stmt = select(CompensatoryHalfDay.employee_id, CompensatoryHalfDay.work_date).where(
+        CompensatoryHalfDay.part == "entrada", CompensatoryHalfDay.work_date.between(lo, hi)
+    )
+    if employee_id:
+        half_stmt = half_stmt.where(CompensatoryHalfDay.employee_id == employee_id)
+    late_start: set[tuple[int, date]] = set(db.execute(half_stmt).tuples())
     shifts = {(s.employee_id, s.work_date): s for s in db.scalars(shift_stmt) if (s.employee_id, s.work_date) not in off_kind}
 
     # Quincenas en las que RRHH decidió NO aplicar las llegadas tarde del empleado.
@@ -140,7 +172,8 @@ def lateness(
         if not start <= day <= date_to:
             continue
         check_in = first_punch.get((emp_id, day))
-        late_seconds = max(int((check_in - begin).total_seconds()), 0) if check_in else 0
+        expected = begin + timedelta(minutes=HALF_DAY_MINUTES) if (emp_id, day) in late_start else begin
+        late_seconds = max(int((check_in - expected).total_seconds()), 0) if check_in else 0
         # Si RRHH marcó «no aplicar» esta quincena, la tardanza del día no cuenta (ni suma al acumulado).
         if (emp_id, quincena_start(day)) in waived:
             late_seconds = 0
@@ -154,8 +187,7 @@ def lateness(
         before = used.get(bucket, 0)
         after = before + late
         used[bucket] = after
-        night_from = max(begin, datetime.combine(day, time(settings.night_start_hour), tz))
-        night = max(int((end - night_from).total_seconds()), 0) if check_in else 0
+        night = night_seconds(begin, end, check_in, punches_of.get(emp_id, ()), day, settings.night_start_hour, tz)
         if day >= date_from:
             result.append(
                 DayLateness(

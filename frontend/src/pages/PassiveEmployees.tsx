@@ -15,8 +15,9 @@ const initials = (name: string) =>
     .join("")
     .toUpperCase();
 
-/** Empleados pasivos: los que se dieron de baja (inactivos) y ya no trabajan con nosotros. Al darlos
- *  de baja se les quita el ID de marcación; aquí quedan solo con el código que genera el sistema. */
+/** Empleados pasivos: los que se dieron de baja (inactivos) y ya no trabajan con nosotros. Su huella
+ *  se conserva como «pasiva» (no cuenta y no choca con quien reciba ese número) y su record laboral
+ *  completo sigue disponible. */
 export function PassiveEmployees() {
   const navigate = useNavigate();
   const [area, setArea] = useState<Area | "todas">("todas");
@@ -62,7 +63,7 @@ export function PassiveEmployees() {
           <div className="home-kpi">
             <dt>Empleados pasivos</dt>
             <dd className="home-kpi-value mono">{all.length}</dd>
-            <dd className="home-kpi-note">Dados de baja · sin ID de marcación, solo con el código del sistema</dd>
+            <dd className="home-kpi-note">Dados de baja · huella pasiva y record laboral conservados</dd>
           </div>
         </dl>
       </div>
@@ -88,6 +89,7 @@ export function PassiveEmployees() {
                 <th>Área / puesto</th>
                 <th>Fecha de baja</th>
                 <th>Motivo</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -98,9 +100,9 @@ export function PassiveEmployees() {
                       <span className="pn-avatar none" aria-hidden>{initials(e.full_name)}</span>
                       <span>
                         <b>{e.full_name}</b>
-                        {(e.badge_number || Object.keys(e.fingerprints).length > 0) && (
-                          <span className="caption">Aún con ID de reloj {e.badge_number ?? ""} — vuelva a guardarlo como inactivo para liberarlo</span>
-                        )}
+                        <span className="caption">
+                          {e.huella && e.huella_local ? `Huella pasiva ${e.huella_local} · ${e.huella}` : "Sin huella registrada"}
+                        </span>
                       </span>
                     </div>
                   </td>
@@ -113,6 +115,19 @@ export function PassiveEmployees() {
                   </td>
                   <td className="nowrap">{e.termination_date ? fmtDate(e.termination_date) : <span className="muted">—</span>}</td>
                   <td>{e.termination_note || <span className="muted">—</span>}</td>
+                  <td className="nowrap">
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      title="Todo su historial: horarios, marcaciones, ausencias, compensatorios…"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        navigate(`/empleados/${e.id}/record`);
+                      }}
+                    >
+                      Record Laboral
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

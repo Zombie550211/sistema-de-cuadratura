@@ -37,6 +37,12 @@ def db(engine):
         tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     with SessionLocal() as session:
+        # El reloj de las pruebas es el del local LA17: solo cuentan las marcas de la huella
+        # asignada en ese local (ver services/huellas.py).
+        from app.models import Device
+
+        session.add(Device(serial_number="BINH221860214", name="LA17", fingerprint_key="LA17"))
+        session.commit()
         yield session
 
 

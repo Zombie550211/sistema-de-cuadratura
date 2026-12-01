@@ -1,10 +1,17 @@
 """RRHH corrige y elimina marcas, borra importaciones y empleados; Excel y locales."""
 
 import io
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from openpyxl import Workbook
 
 from tests.test_api import ATTLOG, _employee, _upload
+
+
+def _local(at: str) -> str:
+    """Hora de la marca en El Salvador ('aaaa-mm-ddThh:mm'), sin importar la zona horaria del servidor."""
+    return datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(ZoneInfo("America/El_Salvador")).strftime("%Y-%m-%dT%H:%M")
 
 
 def _punches(client, **extra):
@@ -24,7 +31,7 @@ def _xlsx(rows) -> bytes:
 def test_edit_and_delete_punch_survive_reimport(login):
     client = login("rrhh")
     assert _upload(client).status_code == 201
-    first = next(p for p in _punches(client) if p["badge"] == "36" and p["punched_at"].startswith("2026-09-25T07"))
+    first = next(p for p in _punches(client) if p["badge"] == "36" and _local(p["punched_at"]).startswith("2026-09-25T07"))
 
     r = client.patch(f"/api/attendance/punches/{first['id']}", json={"punched_at": "2026-09-25T07:00:00-06:00"})
     assert r.status_code == 200, r.text
@@ -37,7 +44,7 @@ def test_edit_and_delete_punch_survive_reimport(login):
     r = _upload(client, ATTLOG + b"            36\t2026-09-26 07:00:00\t1\t4\t1\t0\r\n", "BINH221860214_attlog(2).dat")
     assert r.status_code == 201 and r.json()["inserted"] == 1
     badge36 = [p for p in _punches(client) if p["badge"] == "36"]
-    assert [p["punched_at"][11:16] for p in badge36] == ["07:00"]
+    assert [_local(p["punched_at"])[11:16] for p in badge36] == ["07:00"]
 
 
 def test_delete_import_removes_its_punches_and_allows_reupload(login):
@@ -203,7 +210,7 @@ def test_mark_present_creates_punches_from_shift(login):
     })
     r = client.post("/api/attendance/presence", json=body)
     assert r.status_code == 201, r.text
-    assert [(p["punched_at"][11:16], p["manual"]) for p in r.json()] == [("08:00", True), ("17:00", True)]
+    assert [(_local(p["punched_at"])[11:16], p["manual"]) for p in r.json()] == [("08:00", True), ("17:00", True)]
 
     day = _punches(client, date_from="2026-09-30", date_to="2026-09-30", badge="90")
     assert len(day) == 2 and all(p["employee"]["id"] == emp["id"] for p in day)

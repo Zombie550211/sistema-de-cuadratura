@@ -2,10 +2,10 @@ import enum
 import re
 import unicodedata
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Date, Enum, ForeignKey, Integer, Numeric, String
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, ForeignKey, Integer, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.models.base import Base, TimestampMixin
@@ -129,8 +129,14 @@ class Employee(TimestampMixin, Base):
     gender: Mapped[str | None] = mapped_column(String(10))
     bank_account: Mapped[str | None] = mapped_column(String(30))
     locker: Mapped[str | None] = mapped_column(String(10))
-    # Número de huella en cada reloj, p.ej. {"LA17": "26", "LA24 comedor": "89"}
+    # Número de huella en cada reloj, p.ej. {"LA17": "26", "LA24 comedor": "89"}. Es el registro
+    # de la planilla: NO decide qué marcas cuentan (eso lo hace la huella asignada, abajo).
     fingerprints: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    # Huella asignada en el perfil: la única que cuenta. Solo las marcas del reloj de ese local
+    # con ese número son del empleado (ver HuellaAsignacion y services/huellas.py). Al pasar a
+    # inactivo se conserva (queda «pasiva»); el historial con fechas está en huella_asignaciones.
+    huella: Mapped[str | None] = mapped_column(String(32))
+    huella_local: Mapped[str | None] = mapped_column(String(40))
     emergency_contact: Mapped[str | None] = mapped_column(String(200))
     termination_note: Mapped[str | None] = mapped_column(String(200))  # renuncia, despido…
     has_cv: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -168,3 +174,24 @@ class Employee(TimestampMixin, Base):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}"
+
+
+class HuellaAsignacion(Base):
+    """Periodo en que una huella (número en el reloj de un local) fue del empleado. Una marca del
+    reloj es de quien tenía asignado ese local y número ese día. `hasta` nulo = vigente; al pasar
+    a inactivo se cierra (la huella queda pasiva y no choca con quien reciba el mismo número),
+    y al reactivar o cambiar la huella se abre otro periodo. Nunca se borran: son el historial."""
+
+    __tablename__ = "huella_asignaciones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    local: Mapped[str] = mapped_column(String(40))
+    numero: Mapped[str] = mapped_column(String(32))
+    desde: Mapped[date] = mapped_column(Date)
+    hasta: Mapped[date | None] = mapped_column(Date)
+    motivo: Mapped[str | None] = mapped_column(String(120))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    employee = relationship(Employee, lazy="joined")

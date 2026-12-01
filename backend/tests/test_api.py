@@ -15,6 +15,10 @@ def _upload(client, content=ATTLOG, name="BINH221860214_attlog.dat"):
 
 def _employee(client, **extra):
     data = {"code": "E-001", "first_name": "Ana", "last_name": "López", **extra}
+    # Con ID de reloj y sin huella indicada: su huella asignada es ese número en LA17 (el reloj de
+    # las pruebas), que es lo que decide qué marcas son suyas.
+    if data.get("badge_number") and "huella" not in extra:
+        data |= {"huella": data["badge_number"].lstrip("0") or "0", "huella_local": "LA17"}
     r = client.post("/api/employees", json=data)
     assert r.status_code == 201, r.text
     return r.json()
@@ -101,27 +105,42 @@ def test_assigning_badge_links_existing_punches(login):
     ).json()
     assert no_taps["total"] == 2
 
-    # quitar el ID de reloj desvincula las marcas
+    # El ID de reloj general ya no decide nada: quitarlo no toca las marcas.
     r = client.put(f"/api/employees/{emp['id']}", json={**emp, "badge_number": None})
     assert r.status_code == 200
-    assert len(client.get("/api/attendance/unmapped-badges").json()) == 2
+    assert {b["badge"] for b in client.get("/api/attendance/unmapped-badges").json()} == {"36"}
+
+    # Quitar la huella asignada la cierra desde hoy: las marcas pasadas siguen siendo suyas.
+    r = client.put(f"/api/employees/{emp['id']}", json={**r.json(), "huella": None, "huella_local": None})
+    assert r.status_code == 200, r.text
+    assert {b["badge"] for b in client.get("/api/attendance/unmapped-badges").json()} == {"36"}
+    assert client.get(
+        "/api/attendance/punches", params={"date_from": "2026-09-25", "date_to": "2026-09-25", "employee_id": emp["id"]}
+    ).json()["total"] == 4
 
 
-def test_baja_clears_badge_and_fingerprints(login):
-    """Dar de baja (inactivo) elimina el ID de marcación y las huellas; queda solo el código."""
+def test_baja_keeps_passive_fingerprint(login):
+    """Dar de baja (inactivo) libera el ID de reloj general, pero la huella asignada se conserva
+    como pasiva (con su historial) y no choca con quien reciba después ese mismo número."""
     client = login("rrhh")
     emp = _employee(client, code="E-050", first_name="Eva", badge_number="77", fingerprints={"LA17": "77"})
-    assert emp["badge_number"] == "77" and emp["fingerprints"] == {"LA17": "77"}
+    assert emp["badge_number"] == "77" and (emp["huella_local"], emp["huella"]) == ("LA17", "77")
 
-    r = client.put(f"/api/employees/{emp['id']}", json={**emp, "status": "inactivo"})
+    # Mientras está activo, nadie más puede tener la huella 77 de LA17.
+    taken = client.post("/api/employees", json={"code": "E-052", "first_name": "Uno", "last_name": "Más", "huella": "77", "huella_local": "LA17"})
+    assert taken.status_code == 409
+
+    r = client.put(f"/api/employees/{emp['id']}", json={**emp, "status": "inactivo", "termination_date": "2026-10-31"})
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["status"] == "inactivo"
-    assert out["badge_number"] is None and out["fingerprints"] == {}
+    assert out["badge_number"] is None
+    assert (out["huella_local"], out["huella"]) == ("LA17", "77") and out["fingerprints"] == {"LA17": "77"}
     assert out["code"] == emp["code"]  # conserva el código del sistema
 
-    # el ID del reloj queda libre para otra persona
-    r2 = client.post("/api/employees", json={"code": "E-051", "first_name": "Otro", "last_name": "Nuevo", "badge_number": "77"})
+    # el ID del reloj y la huella quedan libres para otra persona
+    r2 = client.post("/api/employees", json={"code": "E-051", "first_name": "Otro", "last_name": "Nuevo", "badge_number": "77",
+                                              "huella": "77", "huella_local": "LA17"})
     assert r2.status_code == 201, r2.text
 
     # aparece en el listado de inactivos (empleados pasivos)

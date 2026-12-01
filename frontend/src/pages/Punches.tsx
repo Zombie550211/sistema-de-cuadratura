@@ -398,7 +398,7 @@ export function Punches() {
                   <th>Huella</th>
                   <th>Días con marca</th>
                   <th title={`Días que entró después del inicio del turno. Se perdonan ${LATE_ALLOWANCE} min por quincena.`}>Llegadas tarde</th>
-                  <th title={`Días con marca cuyo turno pasa de las ${NIGHT_START}, y horas desde esa hora hasta el fin del turno.`}>Nocturnidad</th>
+                  <th title={`Horas trabajadas entre la entrada y la salida marcadas, desde las ${NIGHT_START} hasta el fin del turno. Sin salida marcada no cuenta.`}>Nocturnidad</th>
                   <th title="Días de incapacidad en Horarios">Incapacidad</th>
                   <th title="Días marcados «No se presentó» en Horarios y días con turno sin marcas">No se presentó</th>
                   <th title="Días de compensatorio en Horarios">Compensatorio</th>

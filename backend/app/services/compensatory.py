@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import CompensatoryPayment, Employee, Holiday, HolidayWorker, ManualCompensatory, Punch, ShiftDayOff
+from app.models import CompensatoryHalfDay, CompensatoryPayment, Employee, Holiday, HolidayWorker, ManualCompensatory, Punch, ShiftDayOff
 
 # Las marcaciones del sistema empiezan con el asueto del 15 de septiembre de 2026. Los asuetos
 # anteriores del mismo año cuentan solo para quien RRHH anote que los trabajó; los de años
@@ -102,7 +102,8 @@ class CompensatoryStatus:
     employee_id: int
     earned: list[Holiday] = field(default_factory=list)
     lost: list[Holiday] = field(default_factory=list)
-    taken: int = 0
+    # Días tomados: cada día compensatorio cuenta 1 por asueto y cada medio día (4 h), 0.5.
+    taken: float = 0
     # Ganados que aún no se han usado en un día compensatorio.
     available: list[Holiday] = field(default_factory=list)
     # Ganados que RRHH marcó «Pagado» (se pagaron en dinero): no se toman ni cuentan en el saldo.
@@ -111,12 +112,18 @@ class CompensatoryStatus:
     adjusted: list[Holiday] = field(default_factory=list)
     # Ganados aplicados a llegadas tarde: (asueto, minutos que descuenta, día elegido).
     late_applied: list[tuple[Holiday, int, date]] = field(default_factory=list)
+    # Disponibles de los que ya se tomó la mitad (4 h): queda otra mitad de 4 h.
+    half_used: list[Holiday] = field(default_factory=list)
+    # Medios días (4 h) tomados.
+    half_days: list[CompensatoryHalfDay] = field(default_factory=list)
 
     @property
-    def balance(self) -> int:
+    def balance(self) -> float:
         # Todos los asuetos trabajados cuentan y están disponibles, también los anteriores al
         # 15/09/2026 (en la UI esos salen en gris). Saldo = ganados menos tomados y pagados.
-        return len(self.earned) - self.taken - len(self.paid) - len(self.adjusted) - len(self.late_applied)
+        # Con medios días el saldo puede quedar en media jornada (p. ej. 1.5).
+        b = len(self.earned) - self.taken - len(self.paid) - len(self.adjusted) - len(self.late_applied)
+        return int(b) if b == int(b) else b
 
 
 TAG = re.compile(r"Compensatorio (\d{2}/\d{2}/\d{4})")
@@ -193,6 +200,13 @@ def compensatory_status(db: Session, employees: list[Employee], today: date) -> 
         for m in db.scalars(select(ManualCompensatory).where(ManualCompensatory.employee_id.in_(ids))):
             manual.setdefault(m.employee_id, []).append(m)
 
+    halves: dict[int, list[CompensatoryHalfDay]] = {}
+    if ids:
+        for hd in db.scalars(
+            select(CompensatoryHalfDay).where(CompensatoryHalfDay.employee_id.in_(ids)).order_by(CompensatoryHalfDay.work_date)
+        ):
+            halves.setdefault(hd.employee_id, []).append(hd)
+
     paid_ids: dict[int, dict[int, str]] = {}
     late_info: dict[tuple[int, int], tuple[int, date]] = {}
     if ids:
@@ -203,7 +217,8 @@ def compensatory_status(db: Session, employees: list[Employee], today: date) -> 
 
     out = []
     for e in employees:
-        s = CompensatoryStatus(e.id, taken=sum(used(n) for n in notes.get(e.id, [])))
+        mine_halves = halves.get(e.id, [])
+        s = CompensatoryStatus(e.id, taken=sum(used(n) for n in notes.get(e.id, [])) + 0.5 * len(mine_halves), half_days=mine_halves)
         for h in every:
             if h.day < START:
                 # Antes del 15-09-2026 no hay marcaciones: si RRHH anotó que lo trabajó, cuenta como
@@ -229,6 +244,13 @@ def compensatory_status(db: Session, employees: list[Employee], today: date) -> 
         s.paid = [h for h in s.earned if mine_paid.get(h.id) == "pagado"]
         s.adjusted = [h for h in s.earned if mine_paid.get(h.id) == "ajuste"]
         s.late_applied = [(h, *late_info[(e.id, h.id)]) for h in s.earned if mine_paid.get(h.id) == "tardanza"]
-        s.available = unused([h for h in s.earned if h.id not in mine_paid], notes.get(e.id, []))
+        # Un asueto del que se tomó un medio día queda reservado para su otra mitad: los días
+        # completos no lo usan. Con una mitad tomada sigue disponible (4 h); con dos, ya no.
+        halves_of: dict[int, int] = {}
+        for hd in mine_halves:
+            halves_of[hd.holiday_id] = halves_of.get(hd.holiday_id, 0) + 1
+        whole = unused([h for h in s.earned if h.id not in mine_paid and h.id not in halves_of], notes.get(e.id, []))
+        s.half_used = [h for h in s.earned if h.id not in mine_paid and halves_of.get(h.id) == 1]
+        s.available = sorted(whole + s.half_used, key=lambda h: h.day)
         out.append(s)
     return out

@@ -689,8 +689,27 @@ function CompensatoryDetail({
   const lateApplied = status?.late_applied ?? [];
   const [lateFor, setLateFor] = useState<Holiday | null>(null);
   const paidIds = new Set([...paid, ...adjusted, ...lateApplied.map((l) => l.holiday)].map((h) => h.id));
+  // Compensatorios de 4 h: el asueto que usan queda reservado para sus dos mitades (igual que el servidor).
+  const halfDays = status?.half_days ?? [];
+  const halfIds = new Set((status?.half_used ?? []).map((h) => h.id));
+  const halvedIds = new Set(halfDays.map((d) => d.holiday_id));
   // Los pagados no se toman: no se reparten entre los días compensatorio ni se pueden elegir al editar.
-  const usable = earned.filter((h) => !paidIds.has(h.id));
+  const usable = earned.filter((h) => !paidIds.has(h.id) && !halvedIds.has(h.id));
+  const [halfBusy, setHalfBusy] = useState<number | null>(null);
+
+  /** Quita un compensatorio de 4 h: esas 4 h vuelven al saldo. */
+  async function removeHalf(id: number) {
+    setHalfBusy(id);
+    setPayError(null);
+    try {
+      await api.delete(`/schedules/compensatory-half-days/${id}`);
+      onChanged();
+    } catch (err) {
+      setPayError((err as Error).message);
+    } finally {
+      setHalfBusy(null);
+    }
+  }
   const lost = status?.lost ?? [];
   const rows = takenWithHoliday(usable, taken.data ?? []);
 
@@ -732,10 +751,16 @@ function CompensatoryDetail({
                   <span className="cp-list-date">{fmtDate(h.day)}</span>
                   <span className="cp-list-main">
                     <b>{h.name}</b>
-                    <small>{h.id < 0 ? "Agregado por RRHH · compensatorio por tomar" : "Trabajó el asueto · compensatorio por tomar"}</small>
+                    <small>
+                      {halfIds.has(h.id)
+                        ? "Ya tomó 4 h · le quedan 4 h por tomar"
+                        : h.id < 0
+                          ? "Agregado por RRHH · compensatorio por tomar"
+                          : "Trabajó el asueto · compensatorio por tomar"}
+                    </small>
                   </span>
-                  <span className="lv-status warn">Pendiente</span>
-                  {canEdit && (
+                  <span className="lv-status warn">{halfIds.has(h.id) ? "Quedan 4 h" : "Pendiente"}</span>
+                  {canEdit && !halfIds.has(h.id) && (
                     <span className="cp-actions">
                       <button className="btn ghost sm" disabled={payBusy !== null} onClick={() => setPaid(h)} title="Se pagó en dinero: deja de estar pendiente y baja el saldo">
                         {payBusy === h.id ? "Guardando…" : "Pagado"}
@@ -884,6 +909,37 @@ function CompensatoryDetail({
             <span className="caption">Todavía no ha tomado ningún compensatorio.</span>
           )}
         </section>
+
+        {halfDays.length > 0 && (
+          <section className="modal-sec">
+            <span className="modal-label">
+              Tomados en 4 h<small>medio día: ese día trabajó las otras 4 h del turno</small>
+            </span>
+            <ul className="cp-list">
+              {halfDays.map((d) => {
+                const h = earned.find((x) => x.id === d.holiday_id);
+                return (
+                  <li key={d.id}>
+                    <span className="cp-list-date">{fmtDate(d.work_date)}</span>
+                    <span className="cp-list-main">
+                      <b>4 h del {fmtDate(d.earned_date)}{h ? ` · ${h.name}` : ""}</b>
+                      <small>
+                        {d.part === "entrada" ? "Primeras 4 h: entró 4 h más tarde" : "Últimas 4 h: salió 4 h antes"} · el {fmtLong(d.work_date)}
+                        {d.notes ? ` · ${d.notes}` : ""}
+                      </small>
+                    </span>
+                    <span className="lv-status ok">{d.work_date > now ? "Programado" : "Tomado"}</span>
+                    {canEdit && (
+                      <button className="btn ghost sm" disabled={halfBusy !== null} onClick={() => removeHalf(d.id)} title="Quitar: las 4 h vuelven al saldo">
+                        {halfBusy === d.id ? "Quitando…" : "Quitar"}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         {lost.length > 0 && (
           <section className="modal-sec">

@@ -40,7 +40,8 @@ from app.schemas import (
 )
 from app.services import audit
 from app.services.attendance_day import employee_days
-from app.services.attendance_import import link_unmapped_punches, relink_badge
+from app.services.attendance_import import link_unmapped_punches
+from app.services import huellas
 from app.services.excel import ExcelError, sheet_as_text
 from app.services.user_code import assign_user_codes
 from app.services.employee_roster import apply_roster, match_roster, parse_roster
@@ -136,6 +137,17 @@ def get_employee(employee_id: int, db: DB, user: CurrentUser):
     return _get_visible_employee(db, user, employee_id)
 
 
+@router.get("/employees/{employee_id}/record")
+def employee_record(employee_id: int, db: DB, _: Staff):
+    """Record laboral: todo lo del empleado desde su ingreso hasta la baja (o hasta hoy)."""
+    from app.services.record_laboral import record_laboral
+
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Empleado no encontrado")
+    return record_laboral(db, employee)
+
+
 @router.get("/employees/{employee_id}/schedule", response_model=EmployeeScheduleOut)
 def employee_schedule(employee_id: int, date_from: date, date_to: date, db: DB, user: CurrentUser):
     """Horario (el que llegó del CRM o el ajustado por RRHH) y marcaciones del empleado, por día."""
@@ -201,15 +213,22 @@ def import_roster(data: RosterImportIn, db: DB, user: HR):
 def create_employee(data: EmployeeCreate, db: DB, user: HR):
     values = data.model_dump()
     values.pop("code", None)  # el código ya no se usa: el sistema genera uno interno
+    huella, huella_local = values.pop("huella"), values.pop("huella_local")
     values["area"] = values["area"] or area_for(data.position, data.crm_agent_id)
     employee = Employee(**values)
     db.add(employee)
     try:
         db.flush()
+        huellas.establecer(db, employee, huella_local, huella, user.id, "alta")
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, _integrity_message(exc))
-    relink_badge(db, employee.id, None, employee.badge_number)
+    except huellas.HuellaOcupada as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     link_unmapped_punches(db)
     assign_user_codes(db, [employee])
     audit.record(db, user, "crear", "employee", employee.id, {"nombre": employee.full_name})
@@ -224,15 +243,16 @@ def update_employee(employee_id: int, data: EmployeeUpdate, db: DB, user: HR):
     if employee is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Empleado no encontrado")
 
-    old_badge = employee.badge_number
     changes = {}
     values = data.model_dump()
     values.pop("code", None)  # el código ya no se usa: no se cambia
-    # Al dar de baja (inactivo) se elimina el ID de marcación y las huellas: el empleado queda
-    # solo con el código del sistema y el número de reloj queda libre para otra persona.
+    huella, huella_local = values.pop("huella"), values.pop("huella_local")
+    old_status = employee.status
+    # Al dar de baja (inactivo) solo se libera el ID de reloj general (lo usa el CRM). La huella
+    # asignada NO se borra: queda pasiva (deja de contar tras la baja) y su historial y sus marcas
+    # siguen siendo del empleado. Si vuelve, al reactivarlo cuenta la huella de su perfil.
     if values.get("status") == EmployeeStatus.inactivo:
         values["badge_number"] = None
-        values["fingerprints"] = {}
     if values["area"] is None:
         values["area"] = area_for(data.position, data.crm_agent_id) if data.position != employee.position else employee.area
     for field, value in values.items():
@@ -240,12 +260,33 @@ def update_employee(employee_id: int, data: EmployeeUpdate, db: DB, user: HR):
         if current != value:
             changes[field] = {"antes": str(current), "despues": str(value)}
             setattr(employee, field, value)
+    antes = (employee.huella_local, employee.huella)
     try:
         db.flush()
+        if employee.status == EmployeeStatus.inactivo:
+            if old_status != EmployeeStatus.inactivo:
+                huellas.cerrar(db, employee, employee.termination_date)
+            # Inactivo: se puede corregir el dato de la huella, pero no se abre ningún periodo.
+            employee.huella, employee.huella_local = huellas.normalizar(huella), huella_local
+        else:
+            reingreso = old_status == EmployeeStatus.inactivo
+            if (huella_local, huellas.normalizar(huella)) != antes or not reingreso:
+                huellas.establecer(db, employee, huella_local, huella, user.id,
+                                   "reingreso" if reingreso else "cambio en el perfil")
+            if reingreso:
+                huellas.reabrir(db, employee, user.id)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, _integrity_message(exc))
-    relink_badge(db, employee.id, old_badge, employee.badge_number)
+    except huellas.HuellaOcupada as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    if (employee.huella_local, employee.huella) != antes:
+        changes["huella"] = {"antes": " ".join(filter(None, antes)) or "None",
+                             "despues": " ".join(filter(None, (employee.huella_local, employee.huella))) or "None"}
     link_unmapped_punches(db)
     assign_user_codes(db, [employee])
     if changes:

@@ -7,10 +7,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, HR, Staff
 from app.core.config import get_settings
-from app.models import CompensatoryPayment, Employee, EmployeeStatus, Holiday, HolidayWorker, ManualCompensatory, ShiftAssignment, ShiftDayOff, ShiftTemplate, VacationLateCredit, VacationPeriod
+from app.models import CompensatoryHalfDay, CompensatoryPayment, Employee, EmployeeStatus, Holiday, HolidayWorker, ManualCompensatory, ShiftAssignment, ShiftDayOff, ShiftTemplate, VacationLateCredit, VacationPeriod
 from app.schemas import (
     BulkAssignIn,
     BulkAssignOut,
+    CompensatoryHalfDayIn,
+    CompensatoryHalfDayOut,
     CompensatoryStatusOut,
     HolidayIn,
     HolidayWorkersIn,
@@ -451,9 +453,66 @@ def list_compensatory(db: DB, _: Staff, area: Annotated[str | None, Query(max_le
         CompensatoryStatusOut(
             employee_id=s.employee_id, earned=s.earned, lost=s.lost, taken=s.taken, available=s.available, paid=s.paid, adjusted=s.adjusted,
             late_applied=[LateCreditOut(holiday=h, minutes=m, applied_date=d) for h, m, d in s.late_applied], balance=s.balance,
+            half_used=s.half_used, half_days=[CompensatoryHalfDayOut.model_validate(hd) for hd in s.half_days],
         )
         for s in compensatory_status(db, _active_employees(db, area), today)
     ]
+
+
+@router.post("/compensatory-half-days", response_model=CompensatoryHalfDayOut, status_code=status.HTTP_201_CREATED)
+def take_half_day(data: CompensatoryHalfDayIn, db: DB, user: HR):
+    """Compensatorio de 4 h: se toma medio día de un asueto ganado. El turno de ese día NO se quita
+    (la persona trabaja las otras 4 h) y no se envía nada al CRM. Si es de «entrada», la llegada
+    tarde de ese día se mide desde 4 h después del inicio del turno."""
+    employee = db.get(Employee, data.employee_id)
+    if employee is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Empleado no encontrado")
+    today = datetime.now(get_settings().tz).date()
+    [s] = compensatory_status(db, [employee], today)
+    holiday = next((h for h in s.available if h.id == data.holiday_id), None)
+    if holiday is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese compensatorio ya no está pendiente")
+    off = db.scalar(select(ShiftDayOff).where(ShiftDayOff.employee_id == employee.id, ShiftDayOff.work_date == data.work_date))
+    if off is not None and off.kind != "libre":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese día ya es de descanso (vacación, compensatorio…)")
+    if db.scalar(select(CompensatoryHalfDay.id).where(
+        CompensatoryHalfDay.employee_id == employee.id, CompensatoryHalfDay.work_date == data.work_date
+    )):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese día ya tiene un compensatorio de 4 h")
+    hd = CompensatoryHalfDay(
+        employee_id=employee.id, holiday_id=holiday.id, earned_date=holiday.day, work_date=data.work_date,
+        part=data.part, notes=(data.notes or "").strip() or None, created_by_id=user.id,
+    )
+    db.add(hd)
+    db.flush()
+    audit.record(db, user, "compensatorio_4h", "compensatory_half_day", hd.id, {
+        "empleado": employee.id, "asueto": holiday.day.isoformat(), "nombre": holiday.name,
+        "dia": data.work_date.isoformat(), "parte": data.part,
+    })
+    db.commit()
+    db.refresh(hd)
+    return hd
+
+
+@router.get("/compensatory-half-days", response_model=list[CompensatoryHalfDayOut])
+def list_half_days(db: DB, _: Staff, date_from: date, date_to: date, employee_id: int | None = None):
+    """Compensatorios de 4 h tomados en un rango de fechas."""
+    stmt = select(CompensatoryHalfDay).where(CompensatoryHalfDay.work_date.between(date_from, date_to))
+    if employee_id:
+        stmt = stmt.where(CompensatoryHalfDay.employee_id == employee_id)
+    return db.scalars(stmt.order_by(CompensatoryHalfDay.work_date)).all()
+
+
+@router.delete("/compensatory-half-days/{half_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_half_day(half_id: int, db: DB, user: HR):
+    """Quita un compensatorio de 4 h: esas 4 h vuelven al saldo."""
+    hd = db.get(CompensatoryHalfDay, half_id)
+    if hd is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Compensatorio de 4 h no encontrado")
+    audit.record(db, user, "eliminar", "compensatory_half_day", hd.id,
+                 {"empleado": hd.employee_id, "dia": hd.work_date.isoformat(), "asueto": hd.earned_date.isoformat()})
+    db.delete(hd)
+    db.commit()
 
 
 @router.post("/compensatory-payments", status_code=status.HTTP_204_NO_CONTENT)
@@ -468,6 +527,8 @@ def mark_compensatory_paid(data: CompensatoryPaymentIn, db: DB, user: HR):
     holiday = next((h for h in s.available if h.id == data.holiday_id), None)
     if holiday is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ese compensatorio ya no está pendiente")
+    if holiday in s.half_used:
+        raise HTTPException(status.HTTP_409_CONFLICT, "De ese compensatorio ya se tomaron 4 h: solo quedan 4 h para tomar")
     if data.reason == "tardanza":
         # Las horas que marcó ese asueto (hasta una jornada); un «Otro» o un asueto sin marcas vale 8 h.
         worked = worked_minutes(db, employee.id, holiday.day) if holiday.id > 0 else None

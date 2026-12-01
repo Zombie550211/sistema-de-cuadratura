@@ -158,6 +158,30 @@ class CompensatoryPayment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class CompensatoryHalfDay(Base):
+    """Compensatorio de 4 horas: medio día de un asueto ganado. Un asueto (8 h) se puede tomar
+    completo (día compensatorio, ShiftDayOff) o en dos mitades de 4 h, en el mismo día o en días
+    distintos. A diferencia del día completo, el turno de ese día NO se quita: la persona trabaja
+    las otras 4 h. part = «entrada» (no trabaja las primeras 4 h: entra 4 h después) o «salida»
+    (se va 4 h antes). holiday_id como en CompensatoryPayment (negativo si es un «Otro»)."""
+
+    __tablename__ = "compensatory_half_days"
+    __table_args__ = (UniqueConstraint("employee_id", "work_date", name="uq_compensatory_half_days_employee_day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    holiday_id: Mapped[int] = mapped_column(Integer)
+    earned_date: Mapped[date] = mapped_column(Date)
+    work_date: Mapped[date] = mapped_column(Date, index=True)
+    part: Mapped[str] = mapped_column(String(10), default="entrada", server_default="entrada")
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+HALF_DAY_MINUTES = 4 * 60
+
+
 class PayrollMark(Base):
     """Empleado ya agregado a planilla («cuadrado») en un periodo. La fila existe = marcado como
     «ya agregado a planilla» para el periodo que empieza en period_start (la quincena o el corte

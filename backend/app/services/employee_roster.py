@@ -284,12 +284,13 @@ def _parse_simple(text: str) -> tuple[list[RosterRow], list[RosterError]]:
         _, name, position, hired = cols[:4]
         try:
             first, last = split_name(name)
-            hire_date = datetime.strptime(hired, "%d/%m/%Y").date()
+            # Cualquier fecha que no se pueda leer (formato o día que no existe, p. ej. 31/02) da
+            # el mismo mensaje: el texto del error de Python cambia entre versiones.
+            hire_date = _date(hired)
+            if hire_date is None:
+                raise ValueError(f"Fecha de ingreso inválida: {hired!r} (use dd/mm/aaaa)")
         except ValueError as exc:
-            msg = str(exc)
-            if "does not match format" in msg or "unconverted data" in msg or "out of range" in msg:
-                msg = f"Fecha de ingreso inválida: {hired!r} (use dd/mm/aaaa)"
-            errors.append(RosterError(n, raw.strip(), msg))
+            errors.append(RosterError(n, raw.strip(), str(exc)))
             continue
         rows.append(RosterRow(n, None, first, last, _title(position).capitalize(), hire_date))
     return rows, errors

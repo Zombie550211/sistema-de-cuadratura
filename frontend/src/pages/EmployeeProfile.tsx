@@ -83,7 +83,18 @@ export function EmployeeProfile({ employeeId, showBack = false }: { employeeId: 
             </div>
             <div className="ids">
               {e.user_code ? <span className="badge accent" title="ID de usuario">{e.user_code}</span> : <span className="badge warn" title="Se genera al cargar el cumpleaños">Sin ID de usuario</span>}
-              {e.badge_number ? <span className="badge accent">Reloj {e.badge_number}</span> : <span className="badge warn">Sin ID de reloj</span>}
+              {e.huella && e.huella_local ? (
+                <span
+                  className={`badge${e.status === "activo" ? " accent" : ""}`}
+                  title={e.status === "activo" ? "Huella asignada: solo cuentan sus marcas en este local" : "Huella pasiva: no cuenta mientras esté inactivo"}
+                >
+                  Huella {e.huella_local} · {e.huella}
+                  {e.status === "activo" ? "" : " (pasiva)"}
+                </span>
+              ) : (
+                <span className="badge warn" title="Asígnele huella y local en Editar datos">Sin huella asignada</span>
+              )}
+              {e.badge_number && <span className="badge">Reloj {e.badge_number}</span>}
               {e.crm_agent_id ? <span className="badge accent">CRM {e.crm_agent_id}</span> : <span className="badge">Sin ID de CRM</span>}
               <span className={`badge${e.status === "activo" ? "" : " danger"}`}>{e.status}</span>
             </div>
@@ -93,6 +104,9 @@ export function EmployeeProfile({ employeeId, showBack = false }: { employeeId: 
               <button className="btn ghost" onClick={() => setAssigning("turno")} disabled={!templates.data || e.status !== "activo"}>
                 Asignar horario
               </button>
+              <Link className="btn ghost" to={`/empleados/${e.id}/record`} title="Todo su historial: horarios, marcaciones, ausencias, compensatorios…">
+                <IconFile /> Record Laboral
+              </Link>
               <button className="btn ghost" onClick={() => setCertificate(true)}>
                 <IconFile /> Constancia salarial
               </button>
@@ -125,7 +139,11 @@ export function EmployeeProfile({ employeeId, showBack = false }: { employeeId: 
           <Fact label="Emergencia" value={e.emergency_contact} />
           <Fact label="Locker" value={e.locker} />
           <Fact
-            label="Huellas"
+            label="Huella asignada"
+            value={e.huella && e.huella_local ? `${e.huella_local} · ${e.huella}${e.status === "activo" ? "" : " (pasiva)"}` : null}
+          />
+          <Fact
+            label="Otras huellas (planilla, no cuentan)"
             value={Object.entries(e.fingerprints).map(([clock, n]) => `${clock}: ${n}`).join(" · ") || null}
           />
           <Fact label="Expediente" value={DOCS.map(([key, label]) => `${e[key] ? "✓" : "✗"} ${label}`).join("  ")} />
@@ -349,7 +367,13 @@ export function CompensatoryModal({
   onDone: (day: string) => void;
 }) {
   const status = useAsync(() => api.get<CompensatoryStatus[]>("/schedules/compensatory", { area: employee.area }), [employee.area]);
-  const available = status.data?.find((s) => s.employee_id === employee.id)?.available ?? [];
+  const mine = status.data?.find((s) => s.employee_id === employee.id);
+  const available = mine?.available ?? [];
+  // Asuetos de los que ya se tomaron 4 h: solo se pueden dar en 4 h (la otra mitad).
+  const halfIds = new Set((mine?.half_used ?? []).map((h) => h.id));
+  // Día completo (quita el turno) o 4 h (medio día: el turno se queda, trabaja las otras 4 h).
+  const [mode, setMode] = useState<"dia" | "4h">("dia");
+  const [part, setPart] = useState<"entrada" | "salida">("entrada");
   // Asuetos que se compensan; si son dos o más, van todos el mismo día.
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [month, setMonth] = useState(initialMonth);
@@ -386,11 +410,16 @@ export function CompensatoryModal({
   const chosen = available.filter((h) => picked.has(h.id));
   const toggle = (id: number) =>
     setPicked((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
+      // En 4 h se elige un solo asueto.
+      const n = new Set(mode === "4h" ? [] : s);
+      if (s.has(id)) n.delete(id);
       else n.add(id);
       return n;
     });
+  function changeMode(m: "dia" | "4h") {
+    setMode(m);
+    setPicked(new Set());
+  }
   // Lunes primero: cuántas casillas vacías van antes del día 1.
   const lead = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7;
   const count = Number(last.slice(8));
@@ -400,12 +429,22 @@ export function CompensatoryModal({
     setBusy(true);
     setError(null);
     try {
-      await api.post("/schedules/days-off", {
-        employee_id: employee.id,
-        work_date: day,
-        kind: "compensatorio",
-        notes: [chosen.map((h) => `Compensatorio ${fmtDate(h.day)} (${h.name})`).join(" · "), comment.trim()].filter(Boolean).join(" · "),
-      });
+      if (mode === "4h") {
+        await api.post("/schedules/compensatory-half-days", {
+          employee_id: employee.id,
+          holiday_id: chosen[0].id,
+          work_date: day,
+          part,
+          notes: comment.trim() || null,
+        });
+      } else {
+        await api.post("/schedules/days-off", {
+          employee_id: employee.id,
+          work_date: day,
+          kind: "compensatorio",
+          notes: [chosen.map((h) => `Compensatorio ${fmtDate(h.day)} (${h.name})`).join(" · "), comment.trim()].filter(Boolean).join(" · "),
+        });
+      }
       onDone(day);
     } catch (err) {
       setError((err as Error).message);
@@ -420,19 +459,53 @@ export function CompensatoryModal({
         {status.data && !available.length ? (
           <div className="alert info">No tiene compensatorios disponibles: no ha marcado en ningún asueto o ya los usó todos.</div>
         ) : (
-          <div className="modal-sec">
-            <span className="modal-label">
-              Compensatorios disponibles<small>{status.data ? `${chosen.length} de ${available.length} elegidos · dos o más van el mismo día` : "Cargando…"}</small>
-            </span>
-            <div className="emp-picker">
-              {available.map((h) => (
-                <label key={h.id} className="check">
-                  <input type="checkbox" checked={picked.has(h.id)} onChange={() => toggle(h.id)} />
-                  {fmtDate(h.day)} <span className="caption">· {h.name}</span>
+          <>
+            <div className="modal-sec">
+              <span className="modal-label">
+                ¿Cuánto toma?<small>un compensatorio es un día (8 h); se puede dividir en dos partes de 4 h</small>
+              </span>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className={`btn sm${mode === "dia" ? "" : " ghost"}`} onClick={() => changeMode("dia")} aria-pressed={mode === "dia"}>
+                  Día completo
+                </button>
+                <button type="button" className={`btn sm${mode === "4h" ? "" : " ghost"}`} onClick={() => changeMode("4h")} aria-pressed={mode === "4h"}>
+                  4 horas (medio día)
+                </button>
+              </div>
+              {mode === "4h" && (
+                <label className="field" style={{ marginTop: 8 }}>
+                  <span>¿Qué 4 horas?</span>
+                  <select className="input" value={part} onChange={(e) => setPart(e.target.value as "entrada" | "salida")}>
+                    <option value="entrada">Las primeras 4 h: entra 4 h más tarde</option>
+                    <option value="salida">Las últimas 4 h: sale 4 h antes</option>
+                  </select>
                 </label>
-              ))}
+              )}
             </div>
-          </div>
+            <div className="modal-sec">
+              <span className="modal-label">
+                Compensatorios disponibles
+                <small>
+                  {!status.data
+                    ? "Cargando…"
+                    : mode === "4h"
+                      ? "elija uno · se usan 4 h de ese asueto"
+                      : `${chosen.length} de ${available.length} elegidos · dos o más van el mismo día`}
+                </small>
+              </span>
+              <div className="emp-picker">
+                {available.map((h) => {
+                  const half = halfIds.has(h.id);
+                  return (
+                    <label key={h.id} className="check" title={half && mode === "dia" ? "Ya se tomaron 4 h: elija «4 horas» para dar las que quedan" : undefined}>
+                      <input type="checkbox" checked={picked.has(h.id)} disabled={half && mode === "dia"} onChange={() => toggle(h.id)} />
+                      {fmtDate(h.day)} <span className="caption">· {h.name}{half ? " · quedan 4 h" : ""}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </>
         )}
 
         <div className="modal-sec">
@@ -471,7 +544,9 @@ export function CompensatoryModal({
         {chosen.length > 0 && (
           <div className="month-cal">
             <span className="caption">
-              Elija el día en que descansa {chosen.length > 1 ? `los ${chosen.length} compensatorios` : "el compensatorio"}. Si ese día tenía turno, se quita (también en el CRM).
+              {mode === "4h"
+                ? `Elija el día en que toma las 4 h (${part === "entrada" ? "entra 4 h más tarde" : "sale 4 h antes"}). El turno de ese día se queda: trabaja las otras 4 h.`
+                : `Elija el día en que descansa ${chosen.length > 1 ? `los ${chosen.length} compensatorios` : "el compensatorio"}. Si ese día tenía turno, se quita (también en el CRM).`}
             </span>
             <div className="month-cal-head">
               <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mes anterior">
@@ -499,7 +574,13 @@ export function CompensatoryModal({
                     key={day}
                     className={`month-cal-day${day === today() ? " today" : ""}${off ? " taken" : ""}`}
                     disabled={busy || !!off || monthDays.loading}
-                    title={off ? `${DAY_OFF_LABEL[off.kind]}${off.notes ? ` · ${off.notes}` : ""}` : `Dar ${chosen.length > 1 ? `${chosen.length} compensatorios` : "el compensatorio"} el ${fmtDate(day)}`}
+                    title={
+                      off
+                        ? `${DAY_OFF_LABEL[off.kind]}${off.notes ? ` · ${off.notes}` : ""}`
+                        : mode === "4h"
+                          ? `Dar 4 h de compensatorio el ${fmtDate(day)}`
+                          : `Dar ${chosen.length > 1 ? `${chosen.length} compensatorios` : "el compensatorio"} el ${fmtDate(day)}`
+                    }
                     onClick={() => pick(day)}
                   >
                     {i + 1}

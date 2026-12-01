@@ -106,6 +106,9 @@ class EmployeeBase(BaseModel):
     bank_account: str | None = Field(default=None, max_length=30)
     locker: str | None = Field(default=None, max_length=10)
     fingerprints: dict[str, str] = Field(default_factory=dict)
+    # Huella asignada (la única que cuenta para las marcas) y el local de su reloj.
+    huella: str | None = Field(default=None, max_length=32, pattern=r"^\d{1,32}$")
+    huella_local: str | None = Field(default=None, max_length=40)
     emergency_contact: str | None = Field(default=None, max_length=200)
     termination_note: str | None = Field(default=None, max_length=200)
     has_cv: bool = False
@@ -120,7 +123,7 @@ class EmployeeBase(BaseModel):
 
     @field_validator("badge_number", "crm_agent_id", "dui", "nit", "isss_number", "nup", "afp", "email",
                      "phone", "position", "birthday", "gender", "bank_account", "locker", "emergency_contact",
-                     "termination_note", mode="before")
+                     "termination_note", "huella", "huella_local", mode="before")
     @classmethod
     def _blank_to_none(cls, v):
         if isinstance(v, str) and not v.strip():
@@ -148,6 +151,15 @@ class EmployeeOut(ORM, EmployeeBase):
     crm_order: int | None = None
     is_supervisor: bool = False
     department: DepartmentOut | None
+
+
+class HuellaAsignacionOut(ORM):
+    id: int
+    local: str
+    numero: str
+    desde: date
+    hasta: date | None
+    motivo: str | None = None
 
 
 class EmployeeBrief(ORM):
@@ -337,6 +349,27 @@ class CompensatoryPaymentIn(BaseModel):
     applied_date: date | None = None
 
 
+class CompensatoryHalfDayIn(BaseModel):
+    """Compensatorio de 4 h (medio día) de un asueto ganado (holiday_id; negativo si es un «Otro»).
+    part: «entrada» = no trabaja las primeras 4 h del turno; «salida» = se va 4 h antes."""
+
+    employee_id: int
+    holiday_id: int
+    work_date: date
+    part: Literal["entrada", "salida"] = "entrada"
+    notes: str | None = Field(default=None, max_length=300)
+
+
+class CompensatoryHalfDayOut(ORM):
+    id: int
+    employee_id: int
+    holiday_id: int
+    earned_date: date
+    work_date: date
+    part: str
+    notes: str | None = None
+
+
 class ManualCompensatoryOut(ORM):
     id: int
     employee_id: int
@@ -460,15 +493,20 @@ class CompensatoryStatusOut(BaseModel):
     employee_id: int
     earned: list[HolidayOut]
     lost: list[HolidayOut]
-    taken: int
+    # Días tomados; un medio día (4 h) cuenta 0.5.
+    taken: float
     available: list[HolidayOut]
+    # Disponibles de los que ya se tomó medio día: les quedan 4 h.
+    half_used: list[HolidayOut] = []
+    # Medios días (4 h) tomados.
+    half_days: list["CompensatoryHalfDayOut"] = []
     # Ganados que se pagaron en dinero («Pagado»): ya no se pueden tomar.
     paid: list[HolidayOut] = []
     # Dados de baja como ajuste de saldo (reinicio): no se tomaron ni se pagaron.
     adjusted: list[HolidayOut] = []
     # Aplicados a llegadas tarde: cuántos minutos descuentan y en qué quincena.
     late_applied: list["LateCreditOut"] = []
-    balance: int
+    balance: float
 
 
 class BulkAssignIn(BaseModel):

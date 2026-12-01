@@ -6,9 +6,10 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import Device, Employee, ImportBatch, Punch, User
+from app.models import Device, Employee, EmployeeStatus, ImportBatch, Punch, User
 from app.services import audit
 from app.services.excel import ExcelError, is_excel, parse_excel_punches
+from app.services.huellas import HuellaOcupada, establecer
 from app.services.storage import Storage
 from app.services.zk_attlog import flag_double_taps, parse_attlog, serial_from_filename
 
@@ -91,33 +92,14 @@ def detect_local(db: Session, badges: set[str], names: dict[str, str] | None = N
 
 
 def link_unmapped_punches(db: Session, skip: set[tuple[int, str]] | None = None) -> int:
-    """Pone nombre a las marcas sin empleado: por la huella del local del reloj (planilla) y, si
-    no, por el ID de reloj del empleado. Se llama tras importar y al crear o editar empleados.
+    """Pone dueño a las marcas del reloj según la huella asignada en el perfil (local + número,
+    con sus fechas): ver services/huellas.py. Se llama tras importar y al crear o editar empleados.
 
-    `skip` son pares (reloj, número) que NO se enganchan por huella: se usa para las marcas cuyo
-    número en el archivo venía con nombre pero el nombre no cuadró con ninguna ficha, para no
-    colgarlas de la huella de otra persona (misma regla: el nombre manda)."""
-    skip = skip or set()
-    local_of = dict(db.execute(select(Device.id, Device.fingerprint_key)).tuples().all())
-    by_badge: dict[str, int] = {}
-    by_local: dict[str, dict[str, int]] = {}
-    for emp_id, badge, fingerprints in db.execute(select(Employee.id, Employee.badge_number, Employee.fingerprints)):
-        if badge:
-            by_badge[badge] = emp_id
-        for key, value in (fingerprints or {}).items():
-            by_local.setdefault(key, {})[str(value).strip()] = emp_id
+    `skip` son pares (reloj, número) que se dejan sin dueño: las marcas cuyo número en el archivo
+    venía con nombre pero el nombre no cuadró con ninguna ficha (el nombre manda)."""
+    from app.services.huellas import asignar_marcas
 
-    targets: dict[int, list[int]] = {}
-    rows = db.execute(select(Punch.id, Punch.device_id, Punch.badge).where(Punch.employee_id.is_(None))).all()
-    for punch_id, device_id, badge in rows:
-        if (device_id, badge) in skip:
-            continue
-        emp_id = by_local.get(local_of.get(device_id) or "", {}).get(badge) or by_badge.get(badge)
-        if emp_id:
-            targets.setdefault(emp_id, []).append(punch_id)
-    for emp_id, ids in targets.items():
-        db.execute(update(Punch).where(Punch.id.in_(ids)).values(employee_id=emp_id))
-    return sum(len(ids) for ids in targets.values())
+    return asignar_marcas(db, skip=skip)
 
 
 def _match_by_name(employees: list[Employee], keys: dict[int, set[str]], wanted: set[str]) -> Employee | None:
@@ -172,11 +154,13 @@ def link_by_name(db: Session, device, names: dict[str, str]) -> set[str]:
             fps[local] = badge
             employee.fingerprints = fps
             taken.add((local, badge))
-        db.execute(
-            update(Punch)
-            .where(Punch.device_id == device.id, Punch.badge == badge, Punch.employee_id.is_(None))
-            .values(employee_id=employee.id)
-        )
+        # Sin huella asignada todavía (ingreso nuevo): esta pasa a ser la suya. Si ya tiene una,
+        # no se cambia: solo cuenta la que RRHH dejó en su perfil.
+        if local and not employee.huella and employee.status == EmployeeStatus.activo:
+            try:
+                establecer(db, employee, local, badge, motivo="importación (nombre del archivo)")
+            except HuellaOcupada:
+                pass
     return unresolved
 
 
@@ -388,14 +372,10 @@ def delete_import(db: Session, batch: ImportBatch, storage: Storage, user: User)
 
 
 def relink_badge(db: Session, employee_id: int, old_badge: str | None, new_badge: str | None):
-    """Cuando cambia el ID de reloj de un empleado, re-asocia sus marcaciones."""
-    if old_badge == new_badge:
-        return
-    if old_badge:
-        db.execute(
-            update(Punch)
-            .where(Punch.badge == old_badge, Punch.employee_id == employee_id)
-            .values(employee_id=None)
-        )
-    if new_badge:
-        db.execute(update(Punch).where(Punch.badge == new_badge).values(employee_id=employee_id))
+    """Antes re-asociaba las marcas por el ID de reloj general (y al dar de baja las dejaba sin
+    dueño). Ahora el dueño de cada marca lo decide la huella asignada con sus fechas, así que solo
+    se recalcula: el historial del empleado nunca se pierde."""
+    from app.services.huellas import asignar_marcas
+
+    if old_badge != new_badge:
+        asignar_marcas(db)
