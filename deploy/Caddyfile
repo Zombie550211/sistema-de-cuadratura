@@ -1,6 +1,11 @@
 {$DOMAIN} {
 	encode gzip zstd
-	header Strict-Transport-Security "max-age=31536000"
+	# HTTPS obligatorio por 2 años, también en subdominios. Sin cabeceras que revelen el software.
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+		-Via
+	}
 	request_body {
 		max_size 25MB
 	}
