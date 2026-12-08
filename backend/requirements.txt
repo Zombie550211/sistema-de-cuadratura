@@ -1,14 +1,16 @@
-fastapi>=0.115,<1
-uvicorn[standard]>=0.32
-sqlalchemy>=2.0.36,<2.1
-psycopg[binary]>=3.2
-alembic>=1.14
-pydantic>=2.9
-pydantic-settings>=2.6
-pyjwt>=2.10
-bcrypt>=4.2
-python-multipart>=0.0.18
-boto3>=1.35
-openpyxl>=3.1
-xlrd>=2.0
-httpx>=0.28
+# Versiones exactas: cada reconstrucción instala lo mismo que se probó y auditó (pip-audit).
+# Para actualizar: subir la versión aquí, correr las pruebas y `pip-audit -r requirements.txt`.
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+sqlalchemy==2.0.58
+psycopg[binary]==3.3.9
+alembic==1.20.1
+pydantic==2.14.4
+pydantic-settings==2.16.3
+pyjwt==2.15.1
+bcrypt==5.0.0
+python-multipart==0.0.34
+boto3==1.44.9
+openpyxl==3.1.5
+xlrd==2.0.2
+httpx==0.28.1

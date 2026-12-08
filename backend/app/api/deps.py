@@ -16,9 +16,10 @@ DB = Annotated[Session, Depends(get_db)]
 def get_current_user(
     db: DB, token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None
 ) -> User:
-    user_id = decode_access_token(token) if token else None
-    user = db.get(User, user_id) if user_id else None
-    if user is None or not user.is_active:
+    decoded = decode_access_token(token) if token else None
+    user = db.get(User, decoded[0]) if decoded else None
+    # Una versión distinta = sesión cerrada (logout o cambio de contraseña) aunque el token no venza.
+    if user is None or not user.is_active or user.token_version != decoded[1]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesión no válida")
     return user
 

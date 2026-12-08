@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Cookie, HTTPException, Request, Response, status
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUser
@@ -8,6 +10,7 @@ from app.core.security import (
     COOKIE_NAME,
     DUMMY_PASSWORD_HASH,
     create_access_token,
+    decode_access_token,
     verify_password,
 )
 from app.models import Role, User
@@ -51,7 +54,7 @@ def login(data: LoginIn, request: Request, response: Response, db: DB):
     settings = get_settings()
     response.set_cookie(
         COOKIE_NAME,
-        create_access_token(user.id),
+        create_access_token(user.id, user.token_version),
         max_age=settings.access_token_minutes * 60,
         httponly=True,
         secure=settings.cookie_secure,
@@ -64,7 +67,16 @@ def login(data: LoginIn, request: Request, response: Response, db: DB):
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(response: Response):
+def logout(
+    response: Response, db: DB, token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None
+):
+    """Cierra la sesión de verdad: sube la versión, así ese token (y cualquier copia) deja de servir.
+    Cierra también las sesiones del mismo usuario en otros equipos."""
+    decoded = decode_access_token(token) if token else None
+    user = db.get(User, decoded[0]) if decoded else None
+    if user is not None and user.token_version == decoded[1]:
+        user.token_version += 1
+        db.commit()
     response.delete_cookie(COOKIE_NAME, path="/")
 
 

@@ -43,6 +43,14 @@ def _no_supervisor(role):
     return role
 
 
+def _bcrypt_length(password):
+    # bcrypt solo usa los primeros 72 bytes y la versión 5 rechaza el resto con un error 500.
+    # Con tildes o ñ un carácter ocupa 2 bytes, por eso se cuenta en bytes y no en letras.
+    if password is not None and len(password.encode()) > 72:
+        raise ValueError("La contraseña es demasiado larga (máximo 72 bytes; unas 72 letras sin tildes)")
+    return password
+
+
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9._-]+$")
     full_name: str = Field(min_length=1, max_length=160)
@@ -51,6 +59,7 @@ class UserCreate(BaseModel):
     employee_id: int | None = None
 
     _role = field_validator("role")(_no_supervisor)
+    _password = field_validator("password")(_bcrypt_length)
 
 
 class UserUpdate(BaseModel):
@@ -61,6 +70,7 @@ class UserUpdate(BaseModel):
     employee_id: int | None = None
 
     _role = field_validator("role")(_no_supervisor)
+    _password = field_validator("password")(_bcrypt_length)
 
 
 # ---------- Empleados ----------

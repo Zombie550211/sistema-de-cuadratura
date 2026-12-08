@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.api.routes import attendance, auth, employees, google_ads, integrations, schedules, users
 from app.core.config import get_settings
+from app.core.csrf import SameOriginMiddleware
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.models import Role, User
@@ -61,6 +62,8 @@ app = FastAPI(
     docs_url="/api/docs" if settings.environment != "production" else None,
     openapi_url="/api/openapi.json" if settings.environment != "production" else None,
 )
+
+app.add_middleware(SameOriginMiddleware, extra_origins=settings.cors_origins)
 
 if settings.cors_origins:
     app.add_middleware(

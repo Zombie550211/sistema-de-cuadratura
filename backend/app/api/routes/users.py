@@ -47,6 +47,7 @@ def update_user(user_id: int, data: UserUpdate, db: DB, admin: Admin):
 
     if "password" in changes:
         user.password_hash = hash_password(changes.pop("password"))
+        user.token_version += 1  # las sesiones abiertas con la contraseña anterior dejan de valer
         changes["password"] = "(cambiada)"
     for field, value in changes.items():
         if field != "password":
