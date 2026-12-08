@@ -460,7 +460,7 @@ export function Compensatory() {
                           label={`Acciones de ${e.full_name}`}
                           actions={[
                             { label: "Ver compensatorio", onClick: () => setViewing(e) },
-                            ...(c?.available.length ? [{ label: "Dar un compensatorio ganado (elegir asueto y día)", onClick: () => setGiving(e) }] : []),
+                            { label: "Dar compensatorio (elegir asueto y día)", onClick: () => setGiving(e) },
                             { label: "Ver ficha", onClick: () => navigate(`/empleados/${e.id}`) },
                           ]}
                         />

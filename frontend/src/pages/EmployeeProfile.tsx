@@ -457,7 +457,7 @@ export function CompensatoryModal({
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {status.error && <div className="alert">{status.error}</div>}
         {status.data && !available.length ? (
-          <div className="alert info">No tiene compensatorios disponibles: no ha marcado en ningún asueto o ya los usó todos.</div>
+          <div className="alert info">No tiene compensatorios disponibles: no ha marcado en ningún asueto o ya los usó todos. Para darle uno igual, agréguelo con «+ Otro compensatorio (sin asueto)».</div>
         ) : (
           <>
             <div className="modal-sec">
