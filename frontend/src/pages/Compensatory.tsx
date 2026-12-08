@@ -954,9 +954,9 @@ function CompensatoryDetail({
         <button className="btn ghost" onClick={onClose}>
           Cerrar
         </button>
-        {canEdit && pending.length > 0 && (
+        {canEdit && (
           <button className="btn" onClick={onGive}>
-            Dar un compensatorio pendiente
+            {pending.length > 0 ? "Dar un compensatorio pendiente" : "Dar compensatorio"}
           </button>
         )}
       </div>
