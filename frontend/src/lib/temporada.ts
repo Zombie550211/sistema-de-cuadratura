@@ -13,3 +13,7 @@ function navidadActiva(d: Date): boolean {
 export const NAVIDAD = navidadActiva(new Date());
 
 if (NAVIDAD && typeof document !== "undefined") document.documentElement.dataset.tema = "navidad";
+
+/** Día de entrega del aguinaldo (hora de El Salvador). Inicio muestra la cuenta regresiva hasta
+ *  ese día, "¡Hoy!" durante el día y la oculta desde el día siguiente. Cámbiala cada año. */
+export const AGUINALDO = "2026-12-11";

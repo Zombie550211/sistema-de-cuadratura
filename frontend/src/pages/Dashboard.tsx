@@ -31,7 +31,7 @@ import {
   type ShiftDayOff,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { NAVIDAD } from "../lib/temporada";
+import { AGUINALDO, NAVIDAD } from "../lib/temporada";
 import { addDays, fmtBirthday, fmtLongDate, fmtRange, TZ, today } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import "../inicio.css";
@@ -268,6 +268,7 @@ export function Dashboard() {
       {(summary.error || employees.error) && <div className="alert">{summary.error ?? employees.error}</div>}
 
       <div className="ix-kpis">
+        <AguinaldoKpi />
         <Kpi icon={<IconUsers />} value={data?.employees_active} label="Empleados activos" badge={hiredThisMonth ? `+${hiredThisMonth} este mes` : undefined} to="/empleados" />
         <Kpi
           icon={<IconClock />}
@@ -439,6 +440,35 @@ function Kpi({ icon, value, label, badge, spark, to, text }: { icon: React.React
     </Link>
   ) : (
     <div className="ix-kpi">{body}</div>
+  );
+}
+
+/** Cuenta regresiva al aguinaldo. Se actualiza sola cada segundo y desaparece pasado el día. */
+function AguinaldoKpi() {
+  const now = useNow(1000);
+  const inicio = Date.parse(`${AGUINALDO}T00:00:00-06:00`); // El Salvador: UTC-6 todo el año
+  const falta = inicio - now.getTime();
+  if (falta <= -86_400_000) return null;
+  const fecha = new Intl.DateTimeFormat("es-SV", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(new Date(inicio + 6 * 3_600_000));
+  const dos = (n: number) => String(n).padStart(2, "0");
+  let valor: string;
+  if (falta <= 0) valor = "¡Hoy!";
+  else {
+    const s = Math.floor(falta / 1000);
+    const d = Math.floor(s / 86_400);
+    valor = `${d > 0 ? `${d} ${d === 1 ? "día" : "días"} ` : ""}${dos(Math.floor((s % 86_400) / 3600))}:${dos(Math.floor((s % 3600) / 60))}:${dos(s % 60)}`;
+  }
+  return (
+    <div className="ix-kpi ix-kpi-aguinaldo" role="timer" aria-live="off">
+      {NAVIDAD && <CopeteNieve />}
+      <span className="ix-kpi-icon" aria-hidden>
+        <Regalo size={30} />
+      </span>
+      <span className="ix-kpi-body">
+        <b className="mono">{valor}</b>
+        <span>{falta <= 0 ? "Hoy se entrega el aguinaldo" : `Para el aguinaldo · ${fecha}`}</span>
+      </span>
+    </div>
   );
 }
 

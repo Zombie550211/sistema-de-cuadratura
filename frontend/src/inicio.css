@@ -116,6 +116,10 @@ a.ix-chip:hover { border-color: rgba(46, 230, 160, 0.45); }
 
 /* ---------- Indicadores ---------- */
 .ix-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.ix-kpis:has(.ix-kpi-aguinaldo) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ix-kpi-aguinaldo { border-color: rgba(255, 196, 87, 0.45); background: linear-gradient(160deg, rgba(74, 46, 12, 0.85), rgba(10, 27, 22, 0.85)); }
+.ix-kpi-aguinaldo .ix-kpi-icon { background: rgba(255, 196, 87, 0.12); }
+.ix-kpi-aguinaldo .ix-kpi-body b { font-size: 24px; color: #ffd27a; font-variant-numeric: tabular-nums; }
 .ix-kpi {
   position: relative; display: flex; align-items: center; gap: 16px; min-height: 104px; padding: 18px 20px; overflow: hidden;
   border-radius: var(--ix-r); color: var(--ix-text);
@@ -329,7 +333,8 @@ a.ix-kpi:hover { border-color: rgba(46, 230, 160, 0.4); box-shadow: 0 0 24px rgb
 }
 @media (max-width: 1280px) {
   .ix-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "chart chart" "tasks late" "area docs" "cal bday"; }
-  .ix-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ix-kpis, .ix-kpis:has(.ix-kpi-aguinaldo) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ix-kpi-aguinaldo { grid-column: 1 / -1; }
 }
 @media (max-width: 960px) {
   .ix-hero { grid-template-columns: 1fr; }
@@ -338,7 +343,7 @@ a.ix-kpi:hover { border-color: rgba(46, 230, 160, 0.4); box-shadow: 0 0 24px rgb
   .ix-hp-list { padding-left: 0; border-left: 0; }
 }
 @media (max-width: 600px) {
-  .ix-kpis { grid-template-columns: 1fr; }
+  .ix-kpis, .ix-kpis:has(.ix-kpi-aguinaldo) { grid-template-columns: 1fr; }
   .ix-att { grid-template-columns: 1fr; }
   .ix-att-figs { flex-direction: row; padding-left: 0; border-left: 0; }
   .ix-hello-badge { display: none; }
