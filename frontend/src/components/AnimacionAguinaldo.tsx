@@ -9,7 +9,7 @@ import { AGUINALDO } from "../lib/temporada";
  *  Para verla a propósito: cualquier página con ?aguinaldo=1. */
 
 export const MARCA_AGUINALDO = "cuadratura_aguinaldo";
-const DURACION_MS = 12000;
+const DURACION_MS = 18000;
 
 const FRASES = [
   "Gracias por un año lleno de trabajo y compromiso 💪",
@@ -75,7 +75,7 @@ export function AnimacionAguinaldo({ nombre }: { nombre?: string }) {
   useEffect(() => {
     if (!visible) return;
     btn.current?.focus();
-    const tFrase = window.setInterval(() => setFrase((f) => (f + 1) % FRASES.length), 2600);
+    const tFrase = window.setInterval(() => setFrase((f) => (f + 1) % FRASES.length), 4000);
     const tAuto = window.setTimeout(cerrar, DURACION_MS);
     const tecla = (e: KeyboardEvent) => e.key === "Escape" && cerrar();
     document.addEventListener("keydown", tecla);
