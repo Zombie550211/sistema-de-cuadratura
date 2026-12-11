@@ -8,12 +8,14 @@ import "@fontsource/plus-jakarta-sans/700.css";
 import "./styles.css";
 import "./navidad.css";
 import "./tema-neon.css";
+import "./aguinaldo.css";
 import "./lib/temporada";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
+import { AnimacionAguinaldo } from "./components/AnimacionAguinaldo";
 import { Layout } from "./components/Layout";
 import { AREAS, type Role } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
@@ -40,6 +42,17 @@ function KeepQuery({ to }: { to: string }) {
 function Guard({ roles, children }: { roles: Role[]; children: React.ReactNode }) {
   const { can } = useAuth();
   return can(...roles) ? children : <Navigate to="/" replace />;
+}
+
+/** La app con sesión iniciada y, encima, la animación del aguinaldo (solo el día del pago). */
+function AppConAguinaldo() {
+  const { user } = useAuth();
+  return (
+    <>
+      <App />
+      {user && <AnimacionAguinaldo nombre={user.full_name} />}
+    </>
+  );
 }
 
 function App() {
@@ -120,7 +133,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <App />
+        <AppConAguinaldo />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

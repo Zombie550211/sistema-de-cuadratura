@@ -1,0 +1,126 @@
+/* Animación «¡Hoy se paga el aguinaldo!» (components/AnimacionAguinaldo.tsx). Misma estética que la del CRM. */
+
+.ag-fondo {
+  position: fixed; inset: 0; z-index: 100002;
+  display: grid; place-items: center; padding: 16px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, rgb(22 101 52 / .88), rgb(5 20 12 / .94));
+  animation: ag-aparece .35s ease-out both;
+  font-family: Inter, system-ui, sans-serif;
+}
+.ag-fondo.ag-sale { animation: ag-desaparece .55s ease-in forwards; }
+
+/* ── Lluvia ─────────────────────────────────────────────── */
+.ag-lluvia { position: absolute; inset: 0; pointer-events: none; }
+.ag-cae, .ag-confeti {
+  position: absolute; top: -12vh; left: var(--x);
+  animation: ag-cae var(--d) linear var(--r) infinite;
+}
+.ag-cae { font-size: calc(28px * var(--s)); filter: drop-shadow(0 4px 6px rgb(0 0 0 / .35)); }
+.ag-confeti {
+  width: 10px; height: 16px; border-radius: 2px;
+  background: hsl(var(--h) 90% 60%);
+  --g: 540deg;
+}
+
+/* ── Tarjeta ────────────────────────────────────────────── */
+.ag-caja {
+  position: relative;
+  width: min(560px, 100%);
+  padding: 34px 28px 28px;
+  border-radius: 28px;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(160deg, #15803d 0%, #065f46 55%, #064e3b 100%);
+  border: 3px solid #facc15;
+  box-shadow: 0 0 0 6px rgb(250 204 21 / .25), 0 30px 80px rgb(0 0 0 / .55), 0 0 60px rgb(250 204 21 / .35);
+  animation: ag-pop .8s cubic-bezier(.2, 1.6, .4, 1) .1s both;
+  overflow: hidden;
+}
+.ag-rayos {
+  position: absolute; left: 50%; top: 70px; width: 900px; height: 900px;
+  margin: -450px 0 0 -450px;
+  background: repeating-conic-gradient(rgb(250 204 21 / .16) 0 10deg, transparent 10deg 20deg);
+  animation: ag-gira 14s linear infinite;
+  pointer-events: none;
+}
+.ag-caja > *:not(.ag-rayos) { position: relative; }
+
+.ag-bolsa {
+  font-size: 84px; line-height: 1;
+  animation: ag-bolsa 1.1s ease-in-out .6s infinite;
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / .4));
+}
+.ag-saludo {
+  margin-top: 10px;
+  font-size: 16px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  color: #fde68a;
+  animation: ag-sube .5s ease-out .5s both;
+}
+.ag-titulo {
+  margin: 8px 0 6px;
+  font-size: clamp(30px, 6.4vw, 50px); font-weight: 900; line-height: 1.1;
+  letter-spacing: .01em;
+}
+.ag-palabra { display: inline-block; white-space: nowrap; }
+.ag-letra { display: inline-block; }
+.ag-letra {
+  color: #fde047;
+  text-shadow: 0 3px 0 #a16207, 0 6px 14px rgb(0 0 0 / .45);
+  animation:
+    ag-letra .55s cubic-bezier(.2, 1.8, .4, 1) calc(.6s + var(--i) * .045s) both,
+    ag-ola 1.6s ease-in-out calc(1.8s + var(--i) * .07s) infinite;
+}
+.ag-frase {
+  min-height: 2.6em; margin: 6px 0 20px;
+  font-size: 18px; font-weight: 600; color: #ecfdf5;
+  animation: ag-sube .5s ease-out 1.4s both;
+}
+.ag-frase.ag-frase-in { animation: ag-frase .45s ease-out both; }
+
+.ag-btn {
+  appearance: none; border: 0; cursor: pointer;
+  padding: 14px 28px; border-radius: 999px;
+  font: 800 17px/1 Inter, system-ui, sans-serif; color: #422006;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  box-shadow: 0 6px 0 #b45309, 0 12px 24px rgb(0 0 0 / .35);
+  animation: ag-sube .5s ease-out 1.6s both, ag-late 1.2s ease-in-out 2.2s infinite;
+}
+.ag-btn:hover { filter: brightness(1.08); }
+.ag-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #b45309; }
+.ag-btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+/* ── Animaciones ────────────────────────────────────────── */
+@keyframes ag-aparece { from { opacity: 0; } }
+@keyframes ag-desaparece { to { opacity: 0; transform: scale(1.04); } }
+@keyframes ag-pop {
+  from { opacity: 0; transform: scale(.3) rotate(-8deg); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes ag-gira { to { transform: rotate(360deg); } }
+@keyframes ag-bolsa {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  25% { transform: translateY(-14px) rotate(-10deg); }
+  50% { transform: translateY(0) rotate(0) scale(1.08, .92); }
+  75% { transform: translateY(-8px) rotate(10deg); }
+}
+@keyframes ag-letra {
+  from { opacity: 0; transform: translateY(-60px) scale(.4) rotate(-20deg); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes ag-ola {
+  0%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-9px) scale(1.12); color: #fff7cc; }
+}
+@keyframes ag-sube { from { opacity: 0; transform: translateY(14px); } }
+@keyframes ag-frase { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+@keyframes ag-late { 0%, 100% { scale: 1; } 50% { scale: 1.07; } }
+@keyframes ag-cae {
+  0%   { transform: translateY(0) rotate(0); opacity: 1; }
+  100% { transform: translateY(125vh) rotate(var(--g)); opacity: .9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-fondo *, .ag-fondo { animation-duration: .01s !important; animation-iteration-count: 1 !important; }
+  .ag-lluvia { display: none; }
+}

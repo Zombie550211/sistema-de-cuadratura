@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
+import { MARCA_AGUINALDO } from "../components/AnimacionAguinaldo";
 import { api, type Role, type User } from "./api";
 
 interface AuthState {
@@ -28,7 +29,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    setUser(await api.post<User>("/auth/login", { username, password }));
+    const u = await api.post<User>("/auth/login", { username, password });
+    // Animación del aguinaldo (components/AnimacionAguinaldo.tsx): una vez por inicio de sesión.
+    try {
+      sessionStorage.setItem(MARCA_AGUINALDO, "1");
+    } catch {
+      /* sin sessionStorage */
+    }
+    setUser(u);
   }, []);
 
   const logout = useCallback(async () => {
