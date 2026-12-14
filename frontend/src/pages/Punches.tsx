@@ -23,6 +23,7 @@ import {
   type ShiftDayOff,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { importarConRecarga } from "../lib/importarConRecarga";
 import { dayOffColor, dayOffLabel, isNoShow } from "../lib/shiftColors";
 import { addDays, fmtDate, fmtLongDate, fmtMinutes, fmtRange, fmtTime, fmtHms, fmtTimeSec, localDate, quincena, today } from "../lib/format";
 import { downloadBlob, tableImage, type ImageCell, type ImageColumn } from "../lib/tableImage";
@@ -816,7 +817,7 @@ function PersonQuincena({
     setPdfBusy(true);
     setPdfError(null);
     try {
-      const { ventanaPdf } = await import("../lib/tablePdf");
+      const { ventanaPdf } = await importarConRecarga(() => import("../lib/tablePdf"));
       const emp = !!person.employeeId;
       const dash: PdfCell = { text: "—", muted: true };
       const rows: PdfCell[][] = dates.map((date) => {
@@ -1170,7 +1171,14 @@ const pdfTime = (p: Punch | null) => (p ? `${fmtTime(p.punched_at)}${p.manual ||
 
 /** Tabla del PDF con cada día del periodo de una persona: entrada, salida y llegada tarde, o el
  *  motivo si no marcó (descanso, incapacidad, no se presentó…). Los días sin turno ni marcas no van. */
-function detailSection(p: PersonRow, id: number, [from, to]: [string, string], lateByKey: Map<string, Lateness>, daysOff: ShiftDayOff[]): PdfSection {
+function detailSection(
+  p: PersonRow,
+  id: number,
+  [from, to]: [string, string],
+  lateByKey: Map<string, Lateness>,
+  daysOff: ShiftDayOff[],
+  waived: Set<string>,
+): PdfSection {
   const byDate = new Map(p.days.map((d) => [d.date, d]));
   const offByDate = new Map(daysOff.filter((d) => d.employee_id === id).map((d) => [d.work_date, d]));
   const past = today();
@@ -1179,12 +1187,14 @@ function detailSection(p: PersonRow, id: number, [from, to]: [string, string], l
     const day = byDate.get(d);
     const late = lateByKey.get(`${id}|${d}`);
     const off = offByDate.get(d);
+    // Quincena en que RRHH no aplica las llegadas tarde: en el PDF no se muestran (solo en el perfil).
+    const sinTarde = waived.has(`${id}|${quincenaStartOf(d)}`);
     const fecha: PdfCell = { text: `${dayTag(d)} · ${fmtDate(d)}` };
     const turno: PdfCell = late ? { text: fmtTime(late.shift_start) } : { text: "Sin turno", muted: true };
     if (day) {
       const tarde: PdfCell = off
         ? { text: `${dayOffLabel(off)} · no cuenta`, muted: true }
-        : !late
+        : !late || sinTarde
           ? { text: "—", muted: true }
           : late.late_seconds
             ? { text: fmtHms(late.late_seconds), danger: late.counted_minutes > 0 }
@@ -1307,7 +1317,7 @@ function DownloadImage({
     setBusy(true);
     setError(null);
     try {
-      const { marcacionesPdf } = await import("../lib/tablePdf");
+      const { marcacionesPdf } = await importarConRecarga(() => import("../lib/tablePdf"));
       const daysOff = extra.data?.daysOff ?? [];
       const dash: PdfCell = { text: "—", muted: true };
       const dayList = (list: string[], danger?: boolean): PdfCell =>
@@ -1326,7 +1336,7 @@ function DownloadImage({
           dayList(dk.compensatorio),
         ];
       });
-      const details: PdfSection[] = withDetail ? selected.map(({ person: p, id }) => detailSection(p, id, range, lateByKey, daysOff)) : [];
+      const details: PdfSection[] = withDetail ? selected.map(({ person: p, id }) => detailSection(p, id, range, lateByKey, daysOff, waived)) : [];
       const blob = await marcacionesPdf({
         title: `Marcaciones · Local ${local}`,
         period: periodLabel,

@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { IconChevronLeft, IconFile } from "../components/Icons";
 import { api } from "../lib/api";
 import { fmtDate, fmtMinutes, fmtShortDay } from "../lib/format";
+import { importarConRecarga } from "../lib/importarConRecarga";
 import { downloadBlob } from "../lib/tableImage";
 import type { PdfCell, PdfSection } from "../lib/tablePdf";
 import { useAsync } from "../lib/useAsync";
@@ -91,7 +92,7 @@ export function RecordLaboralPage() {
     if (!r) return;
     setExportando(true);
     try {
-      const { marcacionesPdf } = await import("../lib/tablePdf");
+      const { marcacionesPdf } = await importarConRecarga(() => import("../lib/tablePdf"));
       const c = (text: string | number | null | undefined, extra: Partial<PdfCell> = {}): PdfCell => ({ text: text == null || text === "" ? "—" : String(text), ...extra });
       const resumen: PdfSection = {
         title: "",
