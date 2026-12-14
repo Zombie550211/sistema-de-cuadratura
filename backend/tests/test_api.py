@@ -119,6 +119,29 @@ def test_assigning_badge_links_existing_punches(login):
     ).json()["total"] == 4
 
 
+def test_huella_siempre_corrects_history(login):
+    """Huella mal asignada (la carga inicial eligió otra): cambiarla cuenta desde hoy, pero
+    «esta siempre fue su huella» la corrige desde el principio y le pasa sus marcas pasadas."""
+    client = login("rrhh")
+    _upload(client)
+    emp = _employee(client, huella="36", huella_local="LA17")  # mal: su huella es la 83
+    day = {"date_from": "2026-09-25", "date_to": "2026-09-25", "employee_id": emp["id"]}
+    badges = lambda: {p["badge"] for p in client.get("/api/attendance/punches", params=day).json()["items"]}
+    assert badges() == {"36"}
+
+    # Cambio normal: cuenta desde hoy, así que el 25/09 sigue con las marcas de la 36.
+    r = client.put(f"/api/employees/{emp['id']}", json={**emp, "huella": "83"})
+    assert r.status_code == 200, r.text
+    assert badges() == {"36"}
+
+    # Corrección: la 83 siempre fue suya; las de la 36 dejan de contarle.
+    r = client.put(f"/api/employees/{emp['id']}", json={**r.json(), "huella_siempre": True})
+    assert r.status_code == 200, r.text
+    assert (r.json()["huella_local"], r.json()["huella"]) == ("LA17", "83")
+    assert badges() == {"83"}
+    assert {b["badge"] for b in client.get("/api/attendance/unmapped-badges").json()} == {"36"}
+
+
 def test_baja_keeps_passive_fingerprint(login):
     """Dar de baja (inactivo) libera el ID de reloj general, pero la huella asignada se conserva
     como pasiva (con su historial) y no choca con quien reciba después ese mismo número."""

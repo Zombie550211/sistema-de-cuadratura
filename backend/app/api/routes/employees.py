@@ -247,6 +247,7 @@ def update_employee(employee_id: int, data: EmployeeUpdate, db: DB, user: HR):
     values = data.model_dump()
     values.pop("code", None)  # el código ya no se usa: no se cambia
     huella, huella_local = values.pop("huella"), values.pop("huella_local")
+    huella_siempre = values.pop("huella_siempre", False)
     old_status = employee.status
     # Al dar de baja (inactivo) solo se libera el ID de reloj general (lo usa el CRM). La huella
     # asignada NO se borra: queda pasiva (deja de contar tras la baja) y su historial y sus marcas
@@ -268,6 +269,10 @@ def update_employee(employee_id: int, data: EmployeeUpdate, db: DB, user: HR):
                 huellas.cerrar(db, employee, employee.termination_date)
             # Inactivo: se puede corregir el dato de la huella, pero no se abre ningún periodo.
             employee.huella, employee.huella_local = huellas.normalizar(huella), huella_local
+        elif huella_siempre and old_status == EmployeeStatus.activo:
+            # La huella estaba mal asignada: se corrige su historial completo, no desde hoy.
+            huellas.corregir(db, employee, huella_local, huella, user.id)
+            changes["huella_historial"] = {"antes": "corregido", "despues": "siempre fue su huella"}
         else:
             reingreso = old_status == EmployeeStatus.inactivo
             if (huella_local, huellas.normalizar(huella)) != antes or not reingreso:

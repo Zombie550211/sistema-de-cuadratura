@@ -117,6 +117,10 @@ function groupPeople(items: Punch[]): PersonRow[] {
 /** Motivo de una marca puesta por RRHH con la hora del horario. */
 const manualLabel = (p: Punch) => (p.manual_reason === "repuso" ? "Repuso horario" : "Sí se presentó");
 
+/** Marca de «Repuso horario»: no existe en el reloj, así que en la tabla y el PDF se ve solo la
+ *  frase, no la hora. Se guarda igual para que la tardanza y las horas del día cuadren. */
+const isRepuso = (p: Punch) => p.manual && p.manual_reason === "repuso";
+
 function punchRole(r: DayRow, p: Punch): { cls: string; title: string } {
   const edited = p.manual
     ? ` · «${manualLabel(p)}»: hora del horario, el reloj no la tiene`
@@ -219,6 +223,13 @@ export function Punches() {
   // Llegadas tarde del periodo de todos los empleados con turno.
   const late = useAsync(() => api.get<Lateness[]>("/attendance/lateness", { date_from: from, date_to: to }), [from, to]);
   const lateByKey = useMemo(() => new Map((late.data ?? []).map((l) => [`${l.employee_id}|${l.date}`, l])), [late.data]);
+  // Quincenas en que RRHH decidió no aplicar las llegadas tarde: en la lista no se muestran (solo
+  // al abrir el perfil del empleado).
+  const waivers = useAsync(
+    () => api.get<{ employee_id: number; quincena_start: string }[]>("/attendance/lateness-waivers", { date_from: from, date_to: to }),
+    [from, to],
+  );
+  const waived = useMemo(() => new Set((waivers.data ?? []).map((w) => `${w.employee_id}|${w.quincena_start}`)), [waivers.data]);
   // Días del horario del periodo (incapacidad, compensatorio, «No se presentó») de todos.
   const daysOff = useAsync(() => api.get<ShiftDayOff[]>("/schedules/days-off", { date_from: from, date_to: to }), [from, to]);
   // Empleados ya agregados a planilla («cuadrados») en este periodo.
@@ -367,7 +378,7 @@ export function Punches() {
         </div>
       </section>
 
-      {people.length > 0 && <PeriodSummary people={people} periodDays={periodDays} lateByKey={lateByKey} daysOff={daysOff.data ?? []} lateness={late.data ?? []} />}
+      {people.length > 0 && <PeriodSummary people={people} periodDays={periodDays} lateByKey={lateByKey} daysOff={daysOff.data ?? []} lateness={late.data ?? []} waived={waived} />}
       </div>
 
       {error && <div className="alert">{error}</div>}
@@ -408,7 +419,7 @@ export function Punches() {
               </thead>
               <tbody>
                 {shown.map((p) => {
-                  const ls = lateSummary(p, lateByKey);
+                  const ls = lateSummary(p, lateByKey, waived);
                   const ns = nightSummary(p, lateByKey);
                   const dk = dayKinds(p.employeeId, daysOff.data ?? [], late.data ?? []);
                   return (
@@ -513,6 +524,7 @@ export function Punches() {
           showDoubles={showDoubles}
           canEdit={canEdit}
           onAction={setDialog}
+          onWaiverChange={waivers.reload}
           onClose={() => setOpenKey(null)}
         />
       )}
@@ -542,6 +554,7 @@ export function Punches() {
           isCut={!!cut}
           people={people}
           lateness={late.data ?? []}
+          waived={waived}
           onClose={() => setExporting(null)}
         />
       )}
@@ -583,17 +596,19 @@ function PeriodSummary({
   lateByKey,
   daysOff,
   lateness,
+  waived,
 }: {
   people: PersonRow[];
   periodDays: number;
   lateByKey: Map<string, Lateness>;
   daysOff: ShiftDayOff[];
   lateness: Lateness[];
+  waived: Set<string>;
 }) {
   const named = people.filter((p) => p.name);
   const unlinked = people.length - named.length;
   const dayCount = people.reduce((t, p) => t + p.days.length, 0);
-  const late = people.map((p) => lateSummary(p, lateByKey));
+  const late = people.map((p) => lateSummary(p, lateByKey, waived));
   const lateDays = late.reduce((t, l) => t + l.days, 0);
   const lateSeconds = late.reduce((t, l) => t + l.seconds, 0);
   const night = people.reduce((t, p) => t + nightSummary(p, lateByKey).seconds, 0);
@@ -624,9 +639,18 @@ function PeriodSummary({
   );
 }
 
-/** Llegadas tarde de una persona en los días que marcó. */
-function lateSummary(p: PersonRow, lateByKey: Map<string, Lateness>) {
-  const list = p.employeeId ? p.days.map((d) => lateByKey.get(`${p.employeeId}|${d.date}`)).filter((l) => !!l?.late_minutes) : [];
+/** Día de inicio de la quincena (1 o 16) de una fecha YYYY-MM-DD. */
+const quincenaStartOf = (date: string) => `${date.slice(0, 8)}${Number(date.slice(8, 10)) <= 15 ? "01" : "16"}`;
+
+/** Llegadas tarde de una persona en los días que marcó. Las quincenas en que RRHH decidió no
+ *  aplicarlas (waived) no cuentan aquí: solo se ven al abrir su perfil. */
+function lateSummary(p: PersonRow, lateByKey: Map<string, Lateness>, waived: Set<string>) {
+  const list = p.employeeId
+    ? p.days
+        .filter((d) => !waived.has(`${p.employeeId}|${quincenaStartOf(d.date)}`))
+        .map((d) => lateByKey.get(`${p.employeeId}|${d.date}`))
+        .filter((l) => !!l?.late_minutes)
+    : [];
   return {
     days: list.length,
     counted: list.reduce((sum, l) => sum + (l?.counted_minutes ?? 0), 0),
@@ -684,10 +708,13 @@ function PersonQuincena({
   canEdit,
   onAction,
   onEditAll,
+  onWaiverChange,
   onClose,
 }: {
   /** Abre la edición de todos los días del periodo a la vez. */
   onEditAll: () => void;
+  /** Se cambió «aplicar / no aplicar llegadas tarde»: la lista vuelve a leerlo. */
+  onWaiverChange?: () => void;
   person: PersonRow;
   range: [string, string];
   /** El rango es la fecha de corte elegida, no una quincena. */
@@ -806,7 +833,9 @@ function PersonQuincena({
             ? { text: dayOffLabel(off), danger: isNoShow(off) }
             : { text: "Sin horario", muted: true };
         let marcas: PdfCell;
-        if (r) {
+        if (r && r.punches.some(isRepuso)) {
+          marcas = { text: "Repuso horario" };
+        } else if (r) {
           const list = r.punches.filter((p) => !p.is_double_tap);
           const txt = [r.checkIn && `Entrada ${fmtTimeSec(r.checkIn.punched_at)}`, r.checkOut && `Salida ${fmtTimeSec(r.checkOut.punched_at)}`].filter(Boolean).join(" · ");
           const extra = [
@@ -963,8 +992,13 @@ function PersonQuincena({
                   <td>
                     {r ? (
                       <>
+                        {r.punches.some(isRepuso) && (
+                          <span className="badge" title="RRHH marcó que repuso el turno: el reloj no tiene marcas de este día">
+                            Repuso horario
+                          </span>
+                        )}
                         <div className="punch-list">
-                          {r.punches.map((p, i) => {
+                          {r.punches.filter((p) => !isRepuso(p)).map((p, i) => {
                             const role = punchRole(r, p);
                             return (
                               <span key={p.id} className={`punch${role.cls}`} style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }} title={role.title}>
@@ -1062,6 +1096,7 @@ function PersonQuincena({
             setLateConfirm(null);
             late.reload();
             waiver.reload();
+            onWaiverChange?.();
           }}
         />
       )}
@@ -1189,6 +1224,7 @@ function DownloadImage({
   isCut,
   people,
   lateness,
+  waived,
   onClose,
 }: {
   /** png = imagen con vista previa; pdf = documento del periodo (la fecha de corte si está aplicada). */
@@ -1198,6 +1234,8 @@ function DownloadImage({
   isCut: boolean;
   people: PersonRow[];
   lateness: Lateness[];
+  /** Quincenas sin llegadas tarde aplicadas («empleado|inicio de quincena»): no se muestran. */
+  waived: Set<string>;
   onClose: () => void;
 }) {
   const [from, to] = range;
@@ -1221,12 +1259,16 @@ function DownloadImage({
 
   const rows = useMemo<ImageRow[]>(() => {
     if (!extra.data) return [];
+    // Solo los empleados del local seleccionado: los activos cuya huella asignada (la única que
+    // cuenta) es de este reloj. Muchos tienen números en varios locales (`fingerprints`, de la
+    // planilla); por eso no se usa ese campo, o aparecían en la imagen de todos los locales.
+    const key = localName(device);
+    const ofLocal = new Map(extra.data.employees.filter((e) => e.huella && e.huella_local === key).map((e) => [e.id, e]));
     const found = new Map<number, PersonRow>();
-    for (const p of people) if (p.employeeId) found.set(p.employeeId, p);
-    for (const e of extra.data.employees) {
-      const badge = device.fingerprint_key ? e.fingerprints?.[device.fingerprint_key] : undefined;
-      if (badge && !found.has(e.id)) {
-        found.set(e.id, { key: `e${e.id}`, badge: String(badge), employeeId: e.id, name: e.full_name, code: e.code, days: [] });
+    for (const p of people) if (p.employeeId && ofLocal.has(p.employeeId)) found.set(p.employeeId, p);
+    for (const e of ofLocal.values()) {
+      if (!found.has(e.id)) {
+        found.set(e.id, { key: `e${e.id}`, badge: String(e.huella), employeeId: e.id, name: e.full_name, code: e.code, days: [] });
       }
     }
     return [...found]
@@ -1235,11 +1277,11 @@ function DownloadImage({
         name: person.name ?? "",
         code: person.code ?? "",
         person,
-        lateSeconds: lateSummary(person, lateByKey).seconds,
+        lateSeconds: lateSummary(person, lateByKey, waived).seconds,
         noShow: dayKinds(id, extra.data!.daysOff, lateness).noShow.length,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [extra.data, people, lateness, lateByKey, device.fingerprint_key]);
+  }, [extra.data, people, lateness, lateByKey, waived, device]);
 
   const [hidden, setHidden] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -1271,7 +1313,7 @@ function DownloadImage({
       const dayList = (list: string[], danger?: boolean): PdfCell =>
         list.length ? { text: `${list.length} día${list.length === 1 ? "" : "s"}`, sub: list.map(dayTag).join(", "), danger } : dash;
       const summaryRows: PdfCell[][] = selected.map(({ person: p, id }) => {
-        const ls = lateSummary(p, lateByKey);
+        const ls = lateSummary(p, lateByKey, waived);
         const ns = nightSummary(p, lateByKey);
         const dk = dayKinds(id, daysOff, lateness);
         return [
@@ -1323,7 +1365,7 @@ function DownloadImage({
         { label: "Compensatorio" },
       ];
       const cells: ImageCell[][] = selected.map(({ person: p, id }) => {
-        const ls = lateSummary(p, lateByKey);
+        const ls = lateSummary(p, lateByKey, waived);
         const ns = nightSummary(p, lateByKey);
         const dk = dayKinds(id, extra.data?.daysOff ?? [], lateness);
         return [

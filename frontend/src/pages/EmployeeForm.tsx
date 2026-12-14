@@ -59,6 +59,9 @@ export function EmployeeForm({ employee, initial, departments, readOnly, onClose
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // «Esta siempre fue su huella»: corrige la huella desde su ingreso, no desde hoy.
+  const [huellaSiempre, setHuellaSiempre] = useState(false);
+  const canFixHuella = !!employee && employee.status === "activo" && form.status === "activo" && !readOnly;
   // Locales con reloj (LA17, LA18, LB8…): de ahí sale la lista del campo «Local».
   const [locales, setLocales] = useState<string[]>([]);
   useEffect(() => {
@@ -94,7 +97,7 @@ export function EmployeeForm({ employee, initial, departments, readOnly, onClose
     setBusy(true);
     setError(null);
     try {
-      if (employee) await api.put(`/employees/${employee.id}`, form);
+      if (employee) await api.put(`/employees/${employee.id}`, { ...form, huella_siempre: canFixHuella && huellaSiempre });
       else await api.post("/employees", form);
       onSaved();
     } catch (err) {
@@ -156,6 +159,19 @@ export function EmployeeForm({ employee, initial, departments, readOnly, onClose
                 : "Solo cuentan las marcas de esta huella en el reloj de este local."}
             </small>
           </label>
+          {canFixHuella && (
+            <label className="field" style={{ gridColumn: "1 / -1" }}>
+              <span className="row" style={{ gap: 8, alignItems: "center" }}>
+                <input type="checkbox" checked={huellaSiempre} onChange={(e) => setHuellaSiempre(e.target.checked)} />
+                Corregir: esta siempre fue su huella
+              </span>
+              <small className="caption">
+                Para una huella mal asignada: la huella y el local de arriba cuentan desde su ingreso. Sus marcas pasadas
+                de esa huella pasan a ser suyas y las de la huella anterior dejan de contarle. Sin marcar, un cambio de
+                huella cuenta desde hoy.
+              </small>
+            </label>
+          )}
           <label className="field">
             <span>ID en el reloj de marcación</span>
             <input {...text("badge_number")} inputMode="numeric" placeholder="Ej. 83" />

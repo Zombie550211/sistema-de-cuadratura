@@ -141,7 +141,8 @@ class EmployeeCreate(EmployeeBase):
 
 
 class EmployeeUpdate(EmployeeBase):
-    pass
+    # «Esta siempre fue su huella»: corrige la huella desde el principio en vez de cambiarla desde hoy.
+    huella_siempre: bool = False
 
 
 class EmployeeOut(ORM, EmployeeBase):

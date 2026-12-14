@@ -105,6 +105,39 @@ def establecer(db: Session, employee: Employee, local: str | None, numero: str |
     return True
 
 
+def corregir(db: Session, employee: Employee, local: str | None, numero: str | None,
+             user_id: int | None = None) -> None:
+    """«Esta siempre fue su huella»: corrige una huella mal asignada (p. ej. la carga inicial eligió
+    otro local) en vez de cambiarla desde hoy. Reemplaza todo el historial del empleado por un solo
+    periodo con esta huella, desde el inicio de su primer periodo (o su ingreso), sin pisar a quien
+    la tuvo antes. Después hay que recalcular las marcas (asignar_marcas)."""
+    local = (local or "").strip() or None
+    numero = normalizar(numero)
+    if not (local and numero):
+        raise ValueError("Para corregir la huella indique el número y el local")
+    if employee.status != EmployeeStatus.activo:
+        raise ValueError("Solo se corrige la huella de un empleado activo")
+    otro = _ocupante(db, local, numero, employee.id)
+    if otro:
+        raise HuellaOcupada(f"La huella {numero} de {local} ya está asignada a {otro.employee.full_name}")
+    anteriores = historial(db, employee.id)
+    desde = min([a.desde for a in anteriores], default=None) or employee.hire_date or INICIO
+    # Nunca antes de que terminara el último que tuvo ese mismo local y número.
+    ultimo = db.scalar(select(HuellaAsignacion.hasta).where(
+        HuellaAsignacion.local == local, HuellaAsignacion.numero == numero,
+        HuellaAsignacion.employee_id != employee.id, HuellaAsignacion.hasta.is_not(None),
+    ).order_by(HuellaAsignacion.hasta.desc()).limit(1))
+    if ultimo and ultimo >= desde:
+        desde = ultimo + timedelta(days=1)
+    for a in anteriores:
+        db.delete(a)
+    db.flush()
+    employee.huella, employee.huella_local = numero, local
+    db.add(HuellaAsignacion(employee_id=employee.id, local=local, numero=numero, desde=desde,
+                            motivo="corrección: siempre fue su huella", created_by_id=user_id))
+    db.flush()
+
+
 def cerrar(db: Session, employee: Employee, dia: date | None = None) -> None:
     """Al pasar a inactivo: la huella queda pasiva (deja de contar desde el día siguiente a la baja)."""
     actual = vigente(db, employee.id)
